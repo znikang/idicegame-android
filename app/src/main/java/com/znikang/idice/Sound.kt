@@ -2,6 +2,7 @@ package com.znikang.idice
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import kotlin.random.Random
 
@@ -21,7 +22,7 @@ object SoundKit {
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(SR)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                bytes, AudioTrack.MODE_STATIC, AudioTrack.AUDIO_SESSION_ID_GENERATE
+                bytes, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE
             )
             track.write(pcm, 0, pcm.size)
             track.setNotificationMarkerPosition(pcm.size)
