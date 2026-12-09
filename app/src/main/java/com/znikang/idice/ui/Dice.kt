@@ -1,6 +1,9 @@
 package com.znikang.idice.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -12,16 +15,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,9 +86,9 @@ fun Die(
 }
 
 /**
- * A [Die] that tumbles whenever [value] changes: it jumps up, spins, flashes through
- * random faces, then drops and settles on the real value with a little bounce. Held dice
- * (value unchanged) stay put, so only the dice you re-rolled animate.
+ * A [Die] that tumbles like a real cube whenever [value] changes: it lifts off, flips around
+ * the X/Y axes (the face swaps while it is edge-on), slows down, drops and squashes on landing.
+ * [delayMs] staggers a row of dice; taken dice never animate.
  */
 @Composable
 fun AnimatedDie(
@@ -89,56 +98,79 @@ fun AnimatedDie(
     enabled: Boolean = false,
     taken: Boolean = false,
     animateOnAppear: Boolean = true,
+    delayMs: Int = 0,
+    haptic: Boolean = false,
     onClick: () -> Unit = {},
 ) {
     var shown by remember { mutableStateOf(value) }
-    val rot = remember { Animatable(0f) }
-    val bob = remember { Animatable(0f) }
+    val rx = remember { Animatable(0f) }
+    val ry = remember { Animatable(0f) }
+    val rz = remember { Animatable(0f) }
+    val lift = remember { Animatable(0f) }      // 0 = on the table, 1 = top of the throw
     val squash = remember { Animatable(1f) }
-    val spin = remember { if (Random.nextBoolean()) 1f else -1f }
     var first by remember { mutableStateOf(true) }
+    val density = LocalDensity.current
+    val sizePx = with(density) { size.dp.toPx() }
+    val feedback = LocalHapticFeedback.current
 
-    androidx.compose.runtime.LaunchedEffect(value) {
-        shown = value
-        if (taken || (first && !animateOnAppear)) { first = false; return@LaunchedEffect }
+    LaunchedEffect(value) {
+        val skip = taken || (first && !animateOnAppear)
         first = false
-        val tumble = 620                  // total ms of flashing faces
-        val ticks = 11
-        val faceJob = launch {
-            repeat(ticks) {
-                shown = Random.nextInt(1, 7)
-                delay((tumble / ticks).toLong())
-            }
-            shown = value
-        }
-        // jump up + spin, then fall and bounce
+        if (skip) { shown = value; return@LaunchedEffect }
+        rx.snapTo(0f); ry.snapTo(0f); squash.snapTo(1f)
+        delay(delayMs.toLong())
+        val flips = listOf(70, 80, 95, 115, 145, 190)   // each flip slower than the last
+        val total = flips.sum()
+        val dir = if (Random.nextBoolean()) 1f else -1f
         launch {
-            rot.snapTo(0f)
-            rot.animateTo(spin * 34f, tween(150))
-            rot.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+            rz.snapTo(dir * 24f)
+            rz.animateTo(0f, tween(total, easing = LinearOutSlowInEasing))
         }
-        launch {
-            bob.snapTo(0f)
-            bob.animateTo(-size * 0.42f, tween(150))
-            bob.animateTo(0f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMedium))
+        val liftJob = launch {
+            lift.animateTo(1f, tween(170, easing = LinearOutSlowInEasing))
+            lift.animateTo(0.85f, tween(total - 370, easing = LinearEasing))
+            lift.animateTo(0f, tween(200, easing = FastOutLinearInEasing))
         }
-        launch {
-            squash.snapTo(1f)
-            delay(150)
-            squash.animateTo(0.82f, tween(70))     // impact squash on landing
-            squash.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+        for ((n, d) in flips.withIndex()) {
+            val axis = if (n % 2 == 0) rx else ry
+            axis.animateTo(90f, tween(d / 2, easing = LinearEasing))
+            shown = if (n == flips.lastIndex) value else Random.nextInt(1, 7)
+            axis.snapTo(-90f)
+            axis.animateTo(0f, tween(d / 2, easing = LinearEasing))
         }
-        faceJob.join()
+        liftJob.join()
+        if (haptic) feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        squash.animateTo(0.84f, tween(60))
+        squash.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
     }
 
     Box(
-        Modifier.graphicsLayer {
-            rotationZ = rot.value
-            translationY = bob.value
-            scaleX = 2f - squash.value       // widen as it flattens
-            scaleY = squash.value
+        Modifier.size(size.dp).drawBehind {
+            val l = lift.value
+            if (l > 0.01f) {   // ground shadow shrinks and fades as the die rises
+                val ow = this.size.width * (0.85f - 0.3f * l)
+                val oh = this.size.height * 0.16f
+                drawOval(
+                    Color.Black.copy(alpha = 0.22f * (1f - 0.6f * l)),
+                    topLeft = Offset((this.size.width - ow) / 2f, this.size.height - oh * 0.4f),
+                    size = Size(ow, oh),
+                )
+            }
         }
     ) {
-        Die(shown, size, selected, enabled, taken, onClick)
+        Box(
+            Modifier.graphicsLayer {
+                cameraDistance = 12f * this.density
+                rotationX = rx.value
+                rotationY = ry.value
+                rotationZ = rz.value
+                translationY = -lift.value * sizePx * 0.55f
+                val near = 1f + 0.12f * lift.value
+                scaleX = (2f - squash.value) * near
+                scaleY = squash.value * near
+            }
+        ) {
+            Die(shown, size, selected, enabled, taken, onClick)
+        }
     }
 }

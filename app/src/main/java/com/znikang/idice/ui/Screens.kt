@@ -139,7 +139,7 @@ private fun Play(vm: GameController, st: StateView) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 me.dice.forEachIndexed { i, v ->
                     val selectable = st.pendingCall != null && !me.stepped && !me.taken[i]
-                    AnimatedDie(v, size = 52, selected = picks.contains(i), enabled = selectable, taken = me.taken[i]) {
+                    AnimatedDie(v, size = 52, selected = picks.contains(i), enabled = selectable, taken = me.taken[i], delayMs = i * 70, haptic = true) {
                         if (picks.contains(i)) picks.remove(i) else if (picks.size < k) picks.add(i)
                     }
                 }
@@ -183,7 +183,7 @@ private fun Play(vm: GameController, st: StateView) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 34, taken = p.taken.getOrElse(i) { false }, animateOnAppear = false) }
+                    p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 34, taken = p.taken.getOrElse(i) { false }, animateOnAppear = false, delayMs = i * 40) }
                 }
             }
         }
