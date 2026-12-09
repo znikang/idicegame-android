@@ -153,7 +153,7 @@ private fun Play(vm: GameController, st: StateView) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             dice.forEachIndexed { i, v ->
-                Die(v, size = 56, selected = reroll.contains(i), enabled = !me.locked && me.rollsLeft > 0) {
+                AnimatedDie(v, size = 56, selected = reroll.contains(i), enabled = !me.locked && me.rollsLeft > 0) {
                     if (reroll.contains(i)) reroll.remove(i)
                     else if (reroll.size < MAX_REROLL) reroll.add(i)
                 }
@@ -206,7 +206,7 @@ private fun ResultRow(p: PlayerView, win: Boolean) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                p.dice?.forEach { Die(it, size = 40) }
+                p.dice?.forEach { AnimatedDie(it, size = 40) }
             }
         }
     }
