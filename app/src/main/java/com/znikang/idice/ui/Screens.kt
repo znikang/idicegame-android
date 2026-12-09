@@ -68,7 +68,7 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
             }
         }
         rooms.forEach { r ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), onClick = { onJoin(r) }) {
+            Card(onClick = { onJoin(r) }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${r.hostName} 的房間", fontWeight = FontWeight.Bold, fontSize = 17.sp)
