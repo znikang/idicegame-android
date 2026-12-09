@@ -80,7 +80,7 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
                     game.roll(from, idx)
                 }
                 "done" -> game.done(from)
-                "rounds" -> if (from == hostId) game.setRounds(o.optInt("n"))
+                "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
                 "start" -> if (from == hostId) game.start()
                 "next" -> if (from == hostId) game.next()
                 "restart" -> if (from == hostId) game.restart()

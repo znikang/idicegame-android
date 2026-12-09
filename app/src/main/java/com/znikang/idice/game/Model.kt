@@ -88,7 +88,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     }
 
     /** Host actions */
-    fun setRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
+    fun configureRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
 
     fun start() {
         if (phase != Phase.LOBBY || players.count { it.connected } < 1) return
