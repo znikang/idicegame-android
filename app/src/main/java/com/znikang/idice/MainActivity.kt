@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.znikang.idice.ui.GameScreen
 
 private val Scheme = lightColorScheme(
     primary = Color(0xFF3B6EF5),
