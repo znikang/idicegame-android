@@ -74,12 +74,13 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
     private fun apply(from: String, o: JSONObject) {
         synchronized(lock) {
             when (o.optString("t")) {
-                "roll" -> {
+                "call" -> game.call(from, o.optInt("k"))
+                "regret" -> game.regret(from)
+                "take" -> {
                     val a = o.optJSONArray("idx")
                     val idx = if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) }
-                    game.roll(from, idx)
+                    game.take(from, idx)
                 }
-                "done" -> game.done(from)
                 "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
                 "start" -> if (from == hostId) game.start()
                 "next" -> if (from == hostId) game.next()

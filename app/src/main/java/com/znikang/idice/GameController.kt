@@ -75,10 +75,20 @@ class GameController(app: Application) : AndroidViewModel(app) {
 
     fun setRounds(n: Int) = send(Intent.rounds(n))
     fun startGame() = send(Intent.start())
-    fun roll(idx: List<Int>) = send(Intent.roll(idx))
-    fun done() = send(Intent.done())
+    fun call(k: Int) = send(Intent.call(k))
+    fun regret() = send(Intent.regret())
+    fun take(idx: List<Int>) = send(Intent.take(idx))
     fun next() = send(Intent.next())
     fun restart() = send(Intent.restart())
+
+    /** Shake-to-roll: if it's your turn to call and you haven't used your re-roll, use it. */
+    fun shakeRoll() {
+        val st = state ?: return
+        val me = st.me ?: return
+        if ((role == Role.HOSTING || role == Role.CLIENT) && st.amCaller && st.pendingCall == null && !me.usedRegret) {
+            regret()
+        }
+    }
 
     fun leave() {
         advertise?.stop(); advertise = null

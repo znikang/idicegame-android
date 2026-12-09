@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.znikang.idice.ui.GameScreen
 
@@ -27,22 +28,30 @@ private val Scheme = lightColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private lateinit var vm: GameController
+    private var shake: ShakeDetector? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        vm = ViewModelProvider(this)[GameController::class.java]
+        shake = ShakeDetector(this) { vm.shakeRoll() }
         val prefs = getSharedPreferences("idice", Context.MODE_PRIVATE)
         setContent {
             MaterialTheme(colorScheme = Scheme) {
-                val vm: GameController = viewModel()
+                val controller: GameController = viewModel()
                 var name by remember { mutableStateOf(prefs.getString("name", "") ?: "") }
                 Surface(Modifier.fillMaxSize()) {
                     Scaffold { pad ->
                         Surface(Modifier.fillMaxSize().padding(pad)) {
-                            GameScreen(vm, name) { name = it; prefs.edit().putString("name", it).apply() }
+                            GameScreen(controller, name) { name = it; prefs.edit().putString("name", it).apply() }
                         }
                     }
                 }
             }
         }
     }
+
+    override fun onResume() { super.onResume(); shake?.start() }
+    override fun onPause() { super.onPause(); shake?.stop() }
 }

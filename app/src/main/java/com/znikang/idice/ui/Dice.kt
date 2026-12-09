@@ -34,16 +34,25 @@ fun Die(
     size: Int = 56,
     selected: Boolean = false,
     enabled: Boolean = false,
+    taken: Boolean = false,
     onClick: () -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val face = if (selected) accent.copy(alpha = 0.16f) else Color.White
-    val pip = if (selected) accent else Color(0xFF1C2333)
+    val face = when {
+        selected -> accent.copy(alpha = 0.16f)
+        taken -> Color(0xFFEAEAEA)
+        else -> Color.White
+    }
+    val pip = when {
+        taken -> Color(0xFF8C8C8C)
+        selected -> accent
+        else -> Color(0xFF1C2333)
+    }
     val shape = RoundedCornerShape((size * 0.22f).dp)
     Canvas(
         modifier = Modifier
             .size(size.dp)
-            .shadow(3.dp, shape)
+            .shadow(if (taken) 1.dp else 3.dp, shape)
             .clip(shape)
             .border(if (selected) 3.dp else 1.dp, if (selected) accent else Color(0x22000000), shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
@@ -78,6 +87,8 @@ fun AnimatedDie(
     size: Int = 56,
     selected: Boolean = false,
     enabled: Boolean = false,
+    taken: Boolean = false,
+    animateOnAppear: Boolean = true,
     onClick: () -> Unit = {},
 ) {
     var shown by remember { mutableStateOf(value) }
@@ -85,8 +96,12 @@ fun AnimatedDie(
     val bob = remember { Animatable(0f) }
     val squash = remember { Animatable(1f) }
     val spin = remember { if (Random.nextBoolean()) 1f else -1f }
+    var first by remember { mutableStateOf(true) }
 
     androidx.compose.runtime.LaunchedEffect(value) {
+        shown = value
+        if (taken || (first && !animateOnAppear)) { first = false; return@LaunchedEffect }
+        first = false
         val tumble = 620                  // total ms of flashing faces
         val ticks = 11
         val faceJob = launch {
@@ -124,6 +139,6 @@ fun AnimatedDie(
             scaleY = squash.value
         }
     ) {
-        Die(shown, size, selected, enabled, onClick)
+        Die(shown, size, selected, enabled, taken, onClick)
     }
 }

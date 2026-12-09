@@ -2,11 +2,9 @@ package com.znikang.idice.game
 
 import kotlin.random.Random
 
-/** Poker dice: 5 dice, up to 3 rolls a turn, re-roll at most 3 dice each time, best hand wins. */
+// 骰子「拿出」玩法 — pure logic, ported 1:1 with the iOS Swift engine so the two interoperate.
 
 const val DICE = 5
-const val MAX_REROLL = 3   // 每輪最多重擲 3 顆（至少留 2 顆）
-const val MAX_ROLLS = 3    // 一開始擲一次，之後最多再重擲 2 次
 
 enum class Phase { LOBBY, ROLLING, REVEAL, OVER }
 
@@ -14,13 +12,15 @@ class Player(
     val id: String,
     var name: String,
     var dice: IntArray = IntArray(DICE),
-    var rollsLeft: Int = MAX_ROLLS - 1,
-    var locked: Boolean = false,
-    var hasRolled: Boolean = false,
+    var taken: BooleanArray = BooleanArray(DICE),
+    var steppedThisCall: Boolean = false,
+    var usedRegret: Boolean = false,
     var wins: Int = 0,
     var connected: Boolean = true,
     var isHost: Boolean = false,
-)
+) {
+    val takenCount get() = taken.count { it }
+}
 
 /** A scored poker-dice hand. [rank] is the category; [key] breaks ties within a category. */
 data class Hand(val rank: Int, val name: String, val key: Long) : Comparable<Hand> {
@@ -29,9 +29,7 @@ data class Hand(val rank: Int, val name: String, val key: Long) : Comparable<Han
 }
 
 object Poker {
-    // 0..7, index = rank
     val NAMES = listOf("散牌", "一對", "兩對", "三條", "順子", "葫蘆", "四條", "五條")
-    val NAMES_EN = listOf("High", "Pair", "Two pair", "Three", "Straight", "Full house", "Four", "Five")
 
     fun eval(dice: IntArray): Hand {
         val counts = IntArray(7)
@@ -49,8 +47,6 @@ object Poker {
             sizes.getOrElse(0) { 0 } == 2 -> 1
             else -> 0
         }
-        // tie-break key: faces ordered by (count desc, face desc), so a 6-6-6 beats 5-5-5,
-        // and a 2-6 straight beats 1-5.
         val order = (1..6).sortedWith(compareByDescending<Int> { counts[it] }.thenByDescending { it })
         var key = 0L
         for (f in order) repeat(counts[f]) { key = key * 7 + f }
@@ -59,21 +55,27 @@ object Poker {
 }
 
 /**
- * The whole game, owned by the host. Clients send intents (join/roll/done/…); the host
- * mutates here and broadcasts the state. Pure logic — no networking — so it is unit-tested
- * and the iOS host mirrors it.
+ * The whole game, owned by the host. Clients send intents (call/regret/take/…); the host mutates
+ * here and broadcasts state. Pure logic — unit-tested and mirrored by the iOS host.
  */
 class Game(val code: String, hostId: String, hostName: String, val rng: Random = Random.Default) {
     var phase = Phase.LOBBY
     var rounds = 3
     var round = 0
     val players = mutableListOf(Player(hostId, hostName, isHost = true))
-    var winnerId: String? = null     // the round's winner (null = draw)
-    var championId: String? = null   // the match winner (null = draw)
+    var winnerId: String? = null
+    var championId: String? = null
     var tie = false
+
+    // take-out state (valid during ROLLING)
+    var remaining = DICE
+    var callerIndex = 0
+    var pendingCall: Int? = null
 
     fun player(id: String) = players.firstOrNull { it.id == id }
     val hostId get() = players.first { it.isHost }.id
+    private val order get() = players.filter { it.connected }
+    val callerId: String? get() = order.let { if (it.isEmpty()) null else it[callerIndex % it.size].id }
 
     fun join(id: String, name: String): Player {
         player(id)?.let { it.name = name; it.connected = true; return it }
@@ -84,14 +86,16 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     fun setConnected(id: String, on: Boolean) {
         player(id)?.connected = on
-        if (phase == Phase.ROLLING) checkAllDone()
+        if (phase == Phase.ROLLING) {
+            if (pendingCall == null) normalizeCaller() else checkStepDone()
+        }
     }
 
     /** Host actions */
     fun configureRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
 
     fun start() {
-        if (phase != Phase.LOBBY || players.count { it.connected } < 1) return
+        if (phase != Phase.LOBBY || order.isEmpty()) return
         round = 1
         beginRound()
     }
@@ -99,43 +103,65 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     private fun beginRound() {
         phase = Phase.ROLLING
         winnerId = null; tie = false
+        remaining = DICE; callerIndex = 0; pendingCall = null
         for (p in players) {
             p.dice = IntArray(DICE) { rng.nextInt(1, 7) }
-            p.rollsLeft = MAX_ROLLS - 1
-            p.locked = !p.connected   // a disconnected player sits the round out, already "done"
-            p.hasRolled = true
+            p.taken = BooleanArray(DICE)
+            p.steppedThisCall = false
+            p.usedRegret = false
         }
-        checkAllDone()
     }
 
-    /** A player re-rolls the dice at [rerollIdx] (at most MAX_REROLL of them). */
-    fun roll(id: String, rerollIdx: List<Int>) {
-        if (phase != Phase.ROLLING) return
+    /** The current caller re-rolls their own un-taken dice (once per 局), before calling. */
+    fun regret(id: String) {
+        if (phase != Phase.ROLLING || pendingCall != null || id != callerId) return
         val p = player(id) ?: return
-        if (p.locked || p.rollsLeft <= 0) return
-        val idx = rerollIdx.distinct().filter { it in 0 until DICE }
-        if (idx.isEmpty() || idx.size > MAX_REROLL) return  // must re-roll 1..3
-        for (i in idx) p.dice[i] = rng.nextInt(1, 7)
-        p.rollsLeft--
-        if (p.rollsLeft == 0) p.locked = true
-        checkAllDone()
+        if (p.usedRegret) return
+        for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
+        p.usedRegret = true
     }
 
-    fun done(id: String) {
+    /** The current caller declares how many dice everyone takes out this step. */
+    fun call(id: String, k: Int) {
+        if (phase != Phase.ROLLING || pendingCall != null || id != callerId) return
+        if (k < 1 || k > remaining) return
+        pendingCall = k
+        for (p in players) p.steppedThisCall = false
+    }
+
+    /** A player commits exactly [pendingCall] of their un-taken dice. */
+    fun take(id: String, idx: List<Int>) {
         if (phase != Phase.ROLLING) return
+        val k = pendingCall ?: return
         val p = player(id) ?: return
-        p.locked = true
-        checkAllDone()
+        if (!p.connected || p.steppedThisCall) return
+        val picks = idx.distinct().filter { it in 0 until DICE && !p.taken[it] }
+        if (picks.size != k) return
+        for (i in picks) p.taken[i] = true
+        p.steppedThisCall = true
+        checkStepDone()
     }
 
-    private fun checkAllDone() {
-        val live = players.filter { it.connected }
-        if (live.isNotEmpty() && live.all { it.locked }) reveal()
+    private fun checkStepDone() {
+        val k = pendingCall ?: return
+        val live = order
+        if (live.isEmpty() || !live.all { it.steppedThisCall }) return
+        remaining -= k
+        pendingCall = null
+        if (remaining <= 0) { reveal(); return }
+        for (p in players) for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
+        callerIndex = (callerIndex + 1) % maxOf(1, live.size)
+        for (p in players) p.steppedThisCall = false
+    }
+
+    private fun normalizeCaller() {
+        val live = order
+        if (live.isNotEmpty()) callerIndex %= live.size
     }
 
     private fun reveal() {
         phase = Phase.REVEAL
-        val live = players.filter { it.connected }
+        val live = order
         val best = live.maxByOrNull { Poker.eval(it.dice) } ?: return
         val bh = Poker.eval(best.dice)
         val top = live.filter { Poker.eval(it.dice).compareTo(bh) == 0 }
@@ -147,7 +173,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase != Phase.REVEAL) return
         if (round >= rounds) {
             phase = Phase.OVER
-            val live = players.filter { it.connected }
+            val live = order
             val max = live.maxOfOrNull { it.wins } ?: 0
             val tops = live.filter { it.wins == max }
             championId = if (tops.size == 1) tops[0].id else null
@@ -157,12 +183,12 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         }
     }
 
-    /** Back to the lobby for another match (same players, scores cleared). */
     fun restart() {
         phase = Phase.LOBBY
         round = 0; winnerId = null; championId = null; tie = false
-        for (p in players) { p.wins = 0; p.locked = false; p.hasRolled = false }
+        remaining = DICE; callerIndex = 0; pendingCall = null
+        for (p in players) {
+            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false
+        }
     }
-
-    fun handOf(p: Player): Hand? = if (p.hasRolled) Poker.eval(p.dice) else null
 }

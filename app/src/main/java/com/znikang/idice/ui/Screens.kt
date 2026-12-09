@@ -2,21 +2,18 @@ package com.znikang.idice.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.znikang.idice.GameController
 import com.znikang.idice.Role
-import com.znikang.idice.game.MAX_REROLL
+import com.znikang.idice.SoundKit
 import com.znikang.idice.game.Phase
 import com.znikang.idice.net.PlayerView
 import com.znikang.idice.net.Room
@@ -26,7 +23,7 @@ import com.znikang.idice.net.StateView
 fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     val st = vm.state
     when {
-        vm.role == Role.NONE -> HomeScreen(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() })
+        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() })
         vm.role == Role.JOINING -> RoomList(vm.rooms, vm.status, { vm.join(it, name.ifBlank { "玩家" }) }, { vm.leave() })
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
@@ -40,11 +37,11 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally, content = content)
 
 @Composable
-private fun HomeScreen(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit) {
+private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit) {
     Centered {
         Text("🎲 骰子對戰", fontSize = 34.sp, fontWeight = FontWeight.Black)
         Spacer(Modifier.height(6.dp))
-        Text("同一個 Wi‑Fi 就能一起玩・撲克骰", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("同一個 Wi‑Fi 就能一起玩・拿出比牌", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(32.dp))
         OutlinedTextField(name, onName, label = { Text("你的名字") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))
@@ -62,10 +59,8 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
         Spacer(Modifier.height(4.dp))
         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
-        if (rooms.isEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-            }
+        if (rooms.isEmpty()) Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
         }
         rooms.forEach { r ->
             Card(onClick = { onJoin(r) }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -85,7 +80,7 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("房號 ${st.code}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            if (st.phase != Phase.LOBBY) Text("第 ${st.round} / ${st.rounds} 局",
+            if (st.phase != Phase.LOBBY) Text("第 ${st.round} / ${st.rounds} 局・還有 ${st.remaining} 顆要拿出",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
         TextButton({ vm.leave() }) { Text("離開") }
@@ -111,66 +106,85 @@ private fun Lobby(vm: GameController, st: StateView) {
             Text("幾局分勝負", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 3, 5, 10).forEach { n ->
-                    FilterChip(st.rounds == n, { vm.setRounds(n) }, { Text("$n 局") })
-                }
+                listOf(1, 3, 5, 10).forEach { n -> FilterChip(st.rounds == n, { vm.setRounds(n) }, { Text("$n 局") }) }
             }
             Spacer(Modifier.height(16.dp))
             Button({ vm.startGame() }, Modifier.fillMaxWidth().height(56.dp),
                 enabled = st.players.count { it.connected } >= 1) { Text("開始遊戲", fontSize = 18.sp) }
-        } else {
-            Text("等房主開始…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } else Text("等房主開始…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun Play(vm: GameController, st: StateView) {
     val me = st.me
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState())) {
+    val picks = remember { mutableStateListOf<Int>() }
+    val stepKey = "${st.round}-${st.remaining}-${st.pendingCall ?: -1}"
+    val myDiceKey = (me?.dice?.joinToString(",") ?: "") + "#${st.round}"
+    LaunchedEffect(stepKey) { picks.clear() }
+    LaunchedEffect(myDiceKey) { SoundKit.playRoll() }
+
+    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
         Header(st, vm)
-        Spacer(Modifier.height(16.dp))
-        // other players' status
-        st.players.filter { it.connected && it.id != st.you }.forEach {
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text((if (it.host) "👑 " else "") + it.name, Modifier.weight(1f))
-                Text(if (it.locked) "✅ 完成" else "🎲 擲骰中…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
+        // banner
+        if (st.pendingCall == null) {
+            if (st.amCaller) Text("輪到你喊:要大家拿出幾顆?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            else Text("等 ${st.callerName} 喊要拿出幾顆…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+        } else Text("${st.callerName} 喊拿出 ${st.pendingCall} 顆", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Spacer(Modifier.height(14.dp))
 
-        if (me == null || me.dice == null) { Text("準備中…"); return@Column }
-        val dice = me.dice!!
-        val reroll = remember { mutableStateListOf<Int>() }
-        LaunchedEffect(me.rollsLeft, st.round) { reroll.clear() }
-
-        Text(
-            if (me.locked) "已完成，等其他人"
-            else "點骰子選要重擲的（最多 $MAX_REROLL 顆），剩 ${me.rollsLeft} 次重擲",
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            dice.forEachIndexed { i, v ->
-                AnimatedDie(v, size = 56, selected = reroll.contains(i), enabled = !me.locked && me.rollsLeft > 0) {
-                    if (reroll.contains(i)) reroll.remove(i)
-                    else if (reroll.size < MAX_REROLL) reroll.add(i)
+        if (me != null) {
+            val k = st.pendingCall ?: 0
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                me.dice.forEachIndexed { i, v ->
+                    val selectable = st.pendingCall != null && !me.stepped && !me.taken[i]
+                    AnimatedDie(v, size = 52, selected = picks.contains(i), enabled = selectable, taken = me.taken[i]) {
+                        if (picks.contains(i)) picks.remove(i) else if (picks.size < k) picks.add(i)
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        me.hand?.let { Text("目前：$it", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(24.dp))
-        if (!me.locked) {
-            Button({ vm.roll(reroll.toList()); reroll.clear() },
-                Modifier.fillMaxWidth().height(52.dp),
-                enabled = me.rollsLeft > 0 && reroll.isNotEmpty()) {
-                Text("重擲選中的 ${reroll.size} 顆", fontSize = 17.sp)
+            Spacer(Modifier.height(14.dp))
+            // my actions
+            if (st.pendingCall == null) {
+                if (st.amCaller) {
+                    if (!me.usedRegret) {
+                        OutlinedButton({ vm.regret() }, Modifier.fillMaxWidth()) {
+                            Text("骰得不好?搖手機或點這裡重擲一次（整局限一次）")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text("喊要大家拿出幾顆:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (1..st.remaining).forEach { n -> Button({ vm.call(n) }) { Text("$n 顆") } }
+                    }
+                }
+            } else if (me.stepped) {
+                Text("已拿出,等其他人…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Button({ vm.take(picks.toList()); picks.clear() }, Modifier.fillMaxWidth().height(50.dp),
+                    enabled = picks.size == k) { Text("拿出這 ${picks.size} 顆", fontSize = 17.sp) }
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton({ vm.done() }, Modifier.fillMaxWidth().height(52.dp)) {
-                Text(if (me.rollsLeft == 0) "完成" else "就這手，完成", fontSize = 17.sp)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Divider()
+        Spacer(Modifier.height(10.dp))
+        Text("其他玩家", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        st.players.filter { it.connected && it.id != st.you }.forEach { p ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text((if (p.host) "👑 " else "") + p.name + (if (p.id == st.callerId) "・喊" else ""),
+                        Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    if (st.pendingCall != null) Text(if (p.stepped) "✅ 已拿出" else "…選擇中",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 34, taken = p.taken.getOrElse(i) { false }, animateOnAppear = false) }
+                }
             }
         }
     }
@@ -178,11 +192,11 @@ private fun Play(vm: GameController, st: StateView) {
 
 @Composable
 private fun Reveal(vm: GameController, st: StateView) {
-    val ranked = st.players.filter { it.connected }.sortedByDescending { it.rank * 1_000_000 + (it.dice?.sum() ?: 0) }
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState())) {
+    val ranked = st.players.filter { it.connected }.sortedByDescending { it.rank * 1_000_000 + it.dice.sum() }
+    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
         Header(st, vm)
         Spacer(Modifier.height(12.dp))
-        Text(if (st.tie) "平手！" else "這局贏家：" + (st.players.firstOrNull { it.id == st.winnerId }?.name ?: ""),
+        Text(if (st.tie) "平手！" else "這局贏家:" + (st.players.firstOrNull { it.id == st.winnerId }?.name ?: ""),
             fontSize = 22.sp, fontWeight = FontWeight.Black,
             color = if (st.tie) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
@@ -206,7 +220,7 @@ private fun ResultRow(p: PlayerView, win: Boolean) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                p.dice?.forEach { AnimatedDie(it, size = 40) }
+                p.dice.forEach { Die(it, size = 40) }
             }
         }
     }
@@ -215,7 +229,7 @@ private fun ResultRow(p: PlayerView, win: Boolean) {
 @Composable
 private fun Over(vm: GameController, st: StateView) {
     val champ = st.players.firstOrNull { it.id == st.championId }
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Header(st, vm)
         Spacer(Modifier.height(24.dp))
         Text("🏆", fontSize = 54.sp)
