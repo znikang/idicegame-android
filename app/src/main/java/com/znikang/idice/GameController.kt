@@ -75,19 +75,21 @@ class GameController(app: Application) : AndroidViewModel(app) {
 
     fun setRounds(n: Int) = send(Intent.rounds(n))
     fun startGame() = send(Intent.start())
+    fun roll() = send(Intent.roll())
     fun call(k: Int) = send(Intent.call(k))
     fun regret() = send(Intent.regret())
     fun take(idx: List<Int>) = send(Intent.take(idx))
     fun next() = send(Intent.next())
     fun restart() = send(Intent.restart())
 
-    /** Shake-to-roll: if it's your turn to call and you haven't used your re-roll, use it. */
+    /** Shake: roll your dice if you still need to; otherwise use your once-per-局 re-roll as caller. */
     fun shakeRoll() {
         val st = state ?: return
         val me = st.me ?: return
-        if ((role == Role.HOSTING || role == Role.CLIENT) && st.amCaller && st.pendingCall == null && !me.usedRegret) {
-            regret()
-        }
+        if (role != Role.HOSTING && role != Role.CLIENT) return
+        if (st.phase != com.znikang.idice.game.Phase.ROLLING || st.pendingCall != null) return
+        if (me.needsRoll) roll()
+        else if (st.amCaller && st.allRolled && !me.usedRegret) regret()
     }
 
     fun leave() {

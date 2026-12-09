@@ -122,13 +122,16 @@ private fun Play(vm: GameController, st: StateView) {
     val stepKey = "${st.round}-${st.remaining}-${st.pendingCall ?: -1}"
     val myDiceKey = (me?.dice?.joinToString(",") ?: "") + "#${st.round}"
     LaunchedEffect(stepKey) { picks.clear() }
-    LaunchedEffect(myDiceKey) { SoundKit.playRoll() }
+    LaunchedEffect(myDiceKey) { if (me != null && !me.needsRoll && me.dice.any { it in 1..6 }) SoundKit.playRoll() }
 
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
         Header(st, vm)
         Spacer(Modifier.height(14.dp))
         // banner
-        if (st.pendingCall == null) {
+        if (st.pendingCall == null && !st.allRolled) {
+            if (me?.needsRoll == true) Text("搖手機或按「擲骰」", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            else Text("等其他人擲骰…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+        } else if (st.pendingCall == null) {
             if (st.amCaller) Text("輪到你喊:要大家拿出幾顆?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             else Text("等 ${st.callerName} 喊要拿出幾顆…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
         } else Text("${st.callerName} 喊拿出 ${st.pendingCall} 顆", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -146,8 +149,10 @@ private fun Play(vm: GameController, st: StateView) {
             }
             Spacer(Modifier.height(14.dp))
             // my actions
-            if (st.pendingCall == null) {
-                if (st.amCaller) {
+            if (st.pendingCall == null && me.needsRoll) {
+                Button({ vm.roll() }, Modifier.fillMaxWidth().height(56.dp)) { Text("🎲 擲骰（或搖手機）", fontSize = 18.sp) }
+            } else if (st.pendingCall == null) {
+                if (st.amCaller && st.allRolled) {
                     if (!me.usedRegret) {
                         OutlinedButton({ vm.regret() }, Modifier.fillMaxWidth()) {
                             Text("骰得不好?搖手機或點這裡重擲一次（整局限一次）")
@@ -178,6 +183,8 @@ private fun Play(vm: GameController, st: StateView) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text((if (p.host) "👑 " else "") + p.name + (if (p.id == st.callerId) "・喊" else ""),
                         Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    if (st.pendingCall == null && p.needsRoll) Text("…尚未擲骰",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     if (st.pendingCall != null) Text(if (p.stepped) "✅ 已拿出" else "…選擇中",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }

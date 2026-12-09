@@ -114,7 +114,7 @@ fun AnimatedDie(
     val feedback = LocalHapticFeedback.current
 
     LaunchedEffect(value) {
-        val skip = taken || (first && !animateOnAppear)
+        val skip = taken || value !in 1..6 || (first && !animateOnAppear)
         first = false
         if (skip) { shown = value; return@LaunchedEffect }
         rx.snapTo(0f); ry.snapTo(0f); squash.snapTo(1f)

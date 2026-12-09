@@ -15,6 +15,7 @@ class Player(
     var taken: BooleanArray = BooleanArray(DICE),
     var steppedThisCall: Boolean = false,
     var usedRegret: Boolean = false,
+    var needsRoll: Boolean = false,   // must roll (button / shake) before play continues
     var wins: Int = 0,
     var connected: Boolean = true,
     var isHost: Boolean = false,
@@ -75,6 +76,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     fun player(id: String) = players.firstOrNull { it.id == id }
     val hostId get() = players.first { it.isHost }.id
     private val order get() = players.filter { it.connected }
+    val allRolled get() = order.all { !it.needsRoll }
     val callerId: String? get() = order.let { if (it.isEmpty()) null else it[callerIndex % it.size].id }
 
     fun join(id: String, name: String): Player {
@@ -105,16 +107,26 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         winnerId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
         for (p in players) {
-            p.dice = IntArray(DICE) { rng.nextInt(1, 7) }
+            p.dice = IntArray(DICE)          // 0 = not rolled yet; each player rolls their own
             p.taken = BooleanArray(DICE)
             p.steppedThisCall = false
             p.usedRegret = false
+            p.needsRoll = true
         }
+    }
+
+    /** A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically. */
+    fun roll(id: String) {
+        if (phase != Phase.ROLLING || pendingCall != null) return
+        val p = player(id) ?: return
+        if (!p.needsRoll) return
+        for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
+        p.needsRoll = false
     }
 
     /** The current caller re-rolls their own un-taken dice (once per 局), before calling. */
     fun regret(id: String) {
-        if (phase != Phase.ROLLING || pendingCall != null || id != callerId) return
+        if (phase != Phase.ROLLING || pendingCall != null || id != callerId || !allRolled) return
         val p = player(id) ?: return
         if (p.usedRegret) return
         for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
@@ -123,7 +135,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** The current caller declares how many dice everyone takes out this step. */
     fun call(id: String, k: Int) {
-        if (phase != Phase.ROLLING || pendingCall != null || id != callerId) return
+        if (phase != Phase.ROLLING || pendingCall != null || id != callerId || !allRolled) return
         if (k < 1 || k > remaining) return
         pendingCall = k
         for (p in players) p.steppedThisCall = false
@@ -149,7 +161,8 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         remaining -= k
         pendingCall = null
         if (remaining <= 0) { reveal(); return }
-        for (p in players) for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
+        // un-taken dice go blank; everyone rolls their own again before the next call
+        for (p in players) { for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = 0; p.needsRoll = true }
         callerIndex = (callerIndex + 1) % maxOf(1, live.size)
         for (p in players) p.steppedThisCall = false
     }
@@ -188,7 +201,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         round = 0; winnerId = null; championId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
         for (p in players) {
-            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false
+            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false
         }
     }
 }

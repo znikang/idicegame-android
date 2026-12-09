@@ -74,6 +74,7 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
     private fun apply(from: String, o: JSONObject) {
         synchronized(lock) {
             when (o.optString("t")) {
+                "roll" -> game.roll(from)
                 "call" -> game.call(from, o.optInt("k"))
                 "regret" -> game.regret(from)
                 "take" -> {

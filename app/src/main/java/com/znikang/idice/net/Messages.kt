@@ -32,7 +32,7 @@ fun Game.toJson(you: String): String {
         j.put("connected", p.connected); j.put("host", p.isHost)
         j.put("dice", JSONArray(p.dice.toList()))
         j.put("taken", JSONArray(p.taken.map { if (it) 1 else 0 }))
-        j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret)
+        j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret); j.put("needsRoll", p.needsRoll)
         if (phase == Phase.REVEAL || phase == Phase.OVER) {
             val h = Poker.eval(p.dice)
             j.put("hand", h.name); j.put("rank", h.rank)
@@ -45,7 +45,7 @@ fun Game.toJson(you: String): String {
 
 data class PlayerView(
     val id: String, val name: String, val wins: Int, val connected: Boolean, val host: Boolean,
-    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean,
+    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean,
     val hand: String?, val rank: Int,
 ) {
     val takenCount get() = taken.count { it }
@@ -60,6 +60,7 @@ data class StateView(
     val me get() = players.firstOrNull { it.id == you }
     val amHost get() = you == hostId
     val amCaller get() = you == callerId
+    val allRolled get() = players.filter { it.connected }.all { !it.needsRoll }
     val callerName get() = players.firstOrNull { it.id == callerId }?.name ?: ""
 }
 
@@ -78,7 +79,7 @@ fun parseState(line: String): StateView? {
             PlayerView(
                 j.getString("id"), j.getString("name"), j.optInt("wins"),
                 j.optBoolean("connected", true), j.optBoolean("host"),
-                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"),
+                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"),
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
             )
         )
@@ -101,6 +102,7 @@ object Intent {
     fun start() = JSONObject().put("t", "start").toString()
     fun next() = JSONObject().put("t", "next").toString()
     fun restart() = JSONObject().put("t", "restart").toString()
+    fun roll() = JSONObject().put("t", "roll").toString()
     fun call(k: Int) = JSONObject().put("t", "call").put("k", k).toString()
     fun regret() = JSONObject().put("t", "regret").toString()
     fun take(idx: List<Int>) = JSONObject().put("t", "take").put("idx", JSONArray(idx)).toString()
