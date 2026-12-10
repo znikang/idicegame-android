@@ -39,7 +39,7 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
 @Composable
 private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit) {
     Centered {
-        Text("🎲 骰子對戰", fontSize = 34.sp, fontWeight = FontWeight.Black)
+        Text("🎲 骰子對戰", fontSize = 36.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
         Text("同一個 Wi‑Fi 就能一起玩・拿出比牌", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(32.dp))

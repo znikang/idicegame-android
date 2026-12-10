@@ -136,7 +136,7 @@ class DieStyle(val face: Color, val pip: Color, val redOne: Boolean, val outline
 
 private fun styleFor(value: Int, selected: Boolean, taken: Boolean, accent: Color) = DieStyle(
     face = when { selected -> lerp(Color.White, accent, 0.22f); taken -> Color(0xFFD9D9D9); else -> Color.White },
-    pip = when { taken -> Color(0xFF8C8C8C); selected -> accent; else -> Color(0xFF1C2333) },
+    pip = when { taken -> Color(0xFF8C8C8C); selected -> Color(0xFF7A5510); else -> Color(0xFF1C2333) },
     redOne = !taken && !selected,
     outline = if (selected) accent else null,
     blank = value !in 1..6,

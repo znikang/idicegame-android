@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,12 +19,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.znikang.idice.ui.CasinoBackground
 import com.znikang.idice.ui.GameScreen
+import com.znikang.idice.ui.Gold
+import androidx.activity.SystemBarStyle
 
-private val Scheme = lightColorScheme(
-    primary = Color(0xFF3B6EF5),
-    primaryContainer = Color(0xFFDCE6FF),
-    surfaceVariant = Color(0xFFEFF2F7),
+private val Cream = Color(0xFFF5EBDD)
+private val Scheme = darkColorScheme(
+    primary = Gold, onPrimary = Color(0xFF2A1A05),
+    primaryContainer = Color(0x66E3B54A), onPrimaryContainer = Color(0xFFFFF4DC),
+    secondary = Gold, onSecondary = Color(0xFF2A1A05),
+    secondaryContainer = Color(0x66E3B54A), onSecondaryContainer = Color(0xFFFFF4DC),
+    background = Color.Transparent, onBackground = Cream,
+    surface = Color.Transparent, onSurface = Cream,
+    surfaceVariant = Color(0x59000000), onSurfaceVariant = Color(0xFFCDB88E),
+    surfaceContainerLowest = Color(0x33000000), surfaceContainerLow = Color(0x40000000),
+    surfaceContainer = Color(0x59000000), surfaceContainerHigh = Color(0x59000000),
+    surfaceContainerHighest = Color(0x59000000),
+    outline = Color(0x99CDB88E), outlineVariant = Color(0x55CDB88E),
 )
 
 class MainActivity : ComponentActivity() {
@@ -33,7 +45,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         vm = ViewModelProvider(this)[GameController::class.java]
         shake = ShakeDetector(this) { vm.shakeRoll() }
         val prefs = getSharedPreferences("idice", Context.MODE_PRIVATE)
@@ -41,9 +56,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = Scheme) {
                 val controller: GameController = viewModel()
                 var name by remember { mutableStateOf(prefs.getString("name", "") ?: "") }
-                Surface(Modifier.fillMaxSize()) {
-                    Scaffold { pad ->
-                        Surface(Modifier.fillMaxSize().padding(pad)) {
+                CasinoBackground {
+                    Scaffold(containerColor = Color.Transparent) { pad ->
+                        Surface(Modifier.fillMaxSize().padding(pad), color = Color.Transparent) {
                             GameScreen(controller, name) { name = it; prefs.edit().putString("name", it).apply() }
                         }
                     }
