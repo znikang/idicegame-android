@@ -83,6 +83,30 @@ fun Rules(onBack: () -> Unit) {
         Section("中途加入") {
             Bullet("遊戲進行中才加入的人會先觀戰，下一局自動加入。")
         }
+
+        Spacer(Modifier.height(28.dp))
+        Text("🃏 大老二", fontSize = 26.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+        Text("房主在大廳選「大老二」。2–4 人，人不夠可以加電腦玩家。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("大小") {
+            Bullet("點數：3 < 4 < 5 < … < K < A < 2。")
+            Bullet("同點數比花色：♠ 黑桃 > ♥ 紅心 > ♦ 方塊 > ♣ 梅花。")
+        }
+        Section("可以出的牌") {
+            Bullet("單張、對子，或五張牌型。")
+            Bullet("五張牌型由小到大：順子 < 葫蘆（三條＋一對）< 鐵支（四條＋一張）< 同花順。")
+            Bullet("順子是連續 5 張，A2345 最小、10JQKA 最大，不能 JQKA2 繞過去；一樣的順子比最大那張的花色。")
+            Bullet("三條不能單獨出，同花（不連續）也不算牌型。")
+        }
+        Section("怎麼玩") {
+            Bullet("1. 每人發 13 張。拿到 ♣3 的人先出，第一手要包含 ♣3；2–3 人時若沒人拿到 ♣3，就由手上最小那張牌的人先出。")
+            Bullet("2. 下一個人要出「同樣張數、更大」的牌，或按「過」。")
+            Bullet("3. 其他人都過的話，最後出牌的人可以自由出任何牌型。")
+            Bullet("4. 先把牌出完的人贏這局。")
+            Bullet("按「提示」會幫你選一組可以出的牌，再按一次換下一組。")
+        }
+        Section("計分") {
+            Bullet("輸家手上剩幾張就扣幾分，贏家拿走所有扣分。幾局打完，總分最高的人是冠軍。")
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

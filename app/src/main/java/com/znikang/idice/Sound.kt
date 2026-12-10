@@ -14,6 +14,21 @@ object SoundKit {
 
     fun playRoll() = play(pcm)
 
+    private val snap: ShortArray by lazy { makeSnap() }
+
+    /** A card slapped on the table. */
+    fun playCard() = play(snap)
+
+    private fun makeSnap(): ShortArray {
+        val total = (SR * 0.09).toInt()
+        var last = 0f
+        return ShortArray(total) { i ->
+            val t = i.toFloat() / SR
+            last = last * 0.35f + (Random.nextFloat() * 2 - 1) * 0.65f
+            (last * Math.exp((-t * 70).toDouble()).toFloat() * 0.8f * 32767f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
     /** A short bright fanfare for the round winner / champion. */
     fun playWin() = play(fanfare)
 

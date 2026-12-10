@@ -60,6 +60,8 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
         st.phase == Phase.ROLLING -> Play(vm, st)
+        st.phase == Phase.PLAYING -> PlayBigTwo(vm, st)
+        st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.BIGTWO -> RevealBigTwo(vm, st)
         st.phase == Phase.REVEAL -> Reveal(vm, st)
         st.phase == Phase.OVER -> Over(vm, st)
     }
@@ -182,11 +184,12 @@ private fun Lobby(vm: GameController, st: StateView) {
                 }
             }
         }
-        if (st.amHost && st.players.count { it.connected } < MAX_PLAYERS) {
+        if (st.amHost && st.players.count { it.connected } < (if (st.mode == com.znikang.idice.game.Mode.BIGTWO) com.znikang.idice.game.BIGTWO_MAX else MAX_PLAYERS)) {
             OutlinedButton({ vm.addBot() }) { Text("＋ 加電腦玩家") }
             Text("一個人也能玩:加電腦玩家當對手。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(20.dp))
+        ModePicker(vm, st)
         if (st.amHost) {
             Text("幾局分勝負", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -194,8 +197,9 @@ private fun Lobby(vm: GameController, st: StateView) {
                 listOf(1, 3, 5, 10).forEach { n -> FilterChip(st.rounds == n, { vm.setRounds(n) }, { Text("$n 局") }) }
             }
             Spacer(Modifier.height(16.dp))
-            val enough = st.players.count { it.connected } >= 2
-            if (!enough) Text("至少要 2 位玩家才能開始,等其他人加入…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val hint = bigTwoStartHint(st)
+            val enough = hint == null
+            if (hint != null) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Button({ vm.startGame() }, Modifier.fillMaxWidth().height(56.dp), enabled = enough) { Text("開始遊戲", fontSize = 18.sp) }
         } else Text("等房主開始…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -390,7 +394,7 @@ private fun Over(vm: GameController, st: StateView) {
                 modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop; alpha = minOf(1f, pop) })
             if (champ != null) Text("總冠軍", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(20.dp))
-            st.players.filter { it.connected }.sortedByDescending { it.wins }.forEachIndexed { i, p ->
+            st.players.filter { it.connected }.sortedByDescending { if (st.mode == com.znikang.idice.game.Mode.BIGTWO) it.score else it.wins }.forEachIndexed { i, p ->
                 var vis by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(500L + i * 120L); vis = true }
                 val a by animateFloatAsState(if (vis) 1f else 0f, tween(400), label = "row")
@@ -400,7 +404,7 @@ private fun Over(vm: GameController, st: StateView) {
                     .padding(14.dp)) {
                     Text((if (p.id == st.championId) "👑 " else "") + p.name, Modifier.weight(1f), fontSize = 17.sp,
                         fontWeight = if (p.id == st.championId) FontWeight.Bold else FontWeight.Normal)
-                    Text("${p.wins} 勝", fontWeight = FontWeight.Bold)
+                    Text(if (st.mode == com.znikang.idice.game.Mode.BIGTWO) "${p.score} 分" else "${p.wins} 勝", fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(28.dp))
