@@ -3,7 +3,8 @@
 #
 # 用法：
 #   ./install-android.sh                 下載最新版並安裝到所有已連線的手機
-#   ./install-android.sh --wifi 192.168.1.23:5555   先用 Wi-Fi 連線再安裝
+#   ./install-android.sh --pair 192.168.0.126:41234 123456   第一次用無線偵錯：先配對（配對碼畫面的 IP:埠 和 6 位數配對碼）
+#   ./install-android.sh --wifi 192.168.0.126:37851   用無線偵錯連線再安裝（無線偵錯主畫面的 IP:埠，不是 5555）
 #   ./install-android.sh --apk ~/Downloads/iDiceGame.apk   安裝本機的 APK
 #   ./install-android.sh --build         從原始碼 build（需要 JDK 17）再安裝
 #   ./install-android.sh --no-launch     安裝後不自動開啟
@@ -19,6 +20,8 @@ ACTIVITY="$PKG/.MainActivity"
 
 APK=""
 WIFI=""
+PAIR=""
+PAIR_CODE=""
 BUILD=0
 LAUNCH=1
 
@@ -31,9 +34,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --apk) APK="${2:-}"; shift 2 ;;
     --wifi) WIFI="${2:-}"; shift 2 ;;
+    --pair) PAIR="${2:-}"; PAIR_CODE="${3:-}"; shift 2; [[ -n "$PAIR_CODE" ]] && shift ;;
     --build) BUILD=1; shift ;;
     --no-launch) LAUNCH=0; shift ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "不認得的參數：$1（用 --help 看用法）" ;;
   esac
 done
@@ -91,9 +95,28 @@ green "✓ APK：$(basename "$APK")（$(du -h "$APK" | cut -f1 | tr -d ' ')）"
 
 # ---- 3. 連線手機 ----
 "$ADB" start-server >/dev/null 2>&1 || true
+if [[ -n "$PAIR" ]]; then
+  gold "→ 配對 ${PAIR}…"
+  if [[ -z "$PAIR_CODE" ]]; then read -r -p "  輸入手機上顯示的 6 位數配對碼：" PAIR_CODE; fi
+  out="$("$ADB" pair "$PAIR" "$PAIR_CODE" 2>&1 || true)"; echo "$out" | sed 's/^/   /'
+  grep -qi "Successfully paired" <<<"$out" || die "配對失敗：確認手機還停在「使用配對碼配對裝置」畫面，IP:埠和配對碼都要用那個畫面上的。"
+  green "✓ 配對完成"
+  if [[ -z "$WIFI" ]]; then
+    gold "  接著用無線偵錯主畫面「IP 位址和通訊埠」那組（跟配對的埠不同）："
+    read -r -p "  輸入 IP:埠：" WIFI
+  fi
+fi
 if [[ -n "$WIFI" ]]; then
   gold "→ Wi-Fi 連線 ${WIFI}…"
-  "$ADB" connect "$WIFI" | sed 's/^/   /'
+  out="$("$ADB" connect "$WIFI" 2>&1 || true)"; echo "$out" | sed 's/^/   /'
+  if ! grep -qE "connected to|already connected" <<<"$out"; then
+    red "✗ 連不上 ${WIFI}。Android 11 以後的無線偵錯："
+    echo "   1. 手機和 Mac 要在同一個 Wi-Fi"
+    echo "   2. 開發人員選項 → 無線偵錯 → 開啟；主畫面會顯示「IP 位址和通訊埠」，埠號每次開啟都會變（不是 5555）"
+    echo "   3. 第一次要先配對：點「使用配對碼配對裝置」，然後"
+    echo "      ./scripts/install-android.sh --pair 配對畫面的IP:埠 配對碼 --wifi 主畫面的IP:埠"
+    exit 1
+  fi
 fi
 
 devices() { "$ADB" devices | awk 'NR>1 && $2=="device" {print $1}'; }
