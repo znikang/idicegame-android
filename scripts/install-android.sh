@@ -92,7 +92,7 @@ green "✓ APK：$(basename "$APK")（$(du -h "$APK" | cut -f1 | tr -d ' ')）"
 # ---- 3. 連線手機 ----
 "$ADB" start-server >/dev/null 2>&1 || true
 if [[ -n "$WIFI" ]]; then
-  gold "→ Wi-Fi 連線 $WIFI…"
+  gold "→ Wi-Fi 連線 ${WIFI}…"
   "$ADB" connect "$WIFI" | sed 's/^/   /'
 fi
 
@@ -116,7 +116,7 @@ fi
 FAIL=0
 for d in "${DEVS[@]}"; do
   name="$("$ADB" -s "$d" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
-  gold "→ 安裝到 ${name:-$d}（$d）…"
+  gold "→ 安裝到 ${name:-$d}（${d}）…"
   out="$("$ADB" -s "$d" install -r "$APK" 2>&1)" || true
   if grep -q "Success" <<<"$out"; then
     green "✓ 安裝完成"
