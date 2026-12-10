@@ -10,8 +10,39 @@ import kotlin.random.Random
 object SoundKit {
     private const val SR = 22050
     private val pcm: ShortArray by lazy { makeRattle() }
+    private val fanfare: ShortArray by lazy { makeFanfare() }
 
-    fun playRoll() {
+    fun playRoll() = play(pcm)
+
+    /** A short bright fanfare for the round winner / champion. */
+    fun playWin() = play(fanfare)
+
+    private fun makeFanfare(): ShortArray {
+        // quick rising arpeggio, then a held major chord
+        val notes = listOf(
+            Triple(listOf(392.00), 0.00, 0.16), Triple(listOf(523.25), 0.09, 0.16),
+            Triple(listOf(659.25), 0.18, 0.16), Triple(listOf(783.99), 0.27, 0.18),
+            Triple(listOf(1046.50, 783.99, 659.25), 0.38, 0.95),
+        )
+        val total = (SR * 1.4).toInt()
+        val buf = FloatArray(total)
+        for ((freqs, start, len) in notes) {
+            val s0 = (start * SR).toInt(); val n = (len * SR).toInt()
+            for (f in freqs) for (i in 0 until n) {
+                if (s0 + i >= total) break
+                val t = i.toDouble() / SR
+                val env = minOf(1.0, t / 0.006) * Math.exp(-t * (if (len > 0.5) 2.6 else 9.0))
+                val w = Math.sin(2 * Math.PI * f * t) + 0.35 * Math.sin(4 * Math.PI * f * t) + 0.12 * Math.sin(6 * Math.PI * f * t)
+                buf[s0 + i] += (w * env / freqs.size).toFloat()
+            }
+        }
+        var peak = 0.0001f
+        for (v in buf) if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
+        val scale = 0.85f / peak
+        return ShortArray(total) { (buf[it] * scale * 32767f).toInt().coerceIn(-32767, 32767).toShort() }
+    }
+
+    private fun play(pcm: ShortArray) {
         runCatching {
             val bytes = pcm.size * 2
             val track = AudioTrack(

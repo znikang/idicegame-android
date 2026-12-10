@@ -1,6 +1,24 @@
 package com.znikang.idice.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -270,35 +288,73 @@ private fun Play(vm: GameController, st: StateView) {
 
 @Composable
 private fun Reveal(vm: GameController, st: StateView) {
-    val ranked = st.players.filter { it.connected && it.inRound }.sortedByDescending { it.rank * 1_000_000 + it.dice.sum() }
-    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
-        Header(st, vm)
-        Spacer(Modifier.height(12.dp))
-        Text(if (st.tie) "平手！" else "這局贏家:" + (st.players.firstOrNull { it.id == st.winnerId }?.name ?: ""),
-            fontSize = 22.sp, fontWeight = FontWeight.Black,
-            color = if (st.tie) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
-        ranked.forEach { p -> ResultRow(p, p.id == st.winnerId) }
-        Spacer(Modifier.height(24.dp))
-        if (st.amHost) Button({ vm.next() }, Modifier.fillMaxWidth().height(54.dp)) {
-            Text(if (st.round >= st.rounds) "看總結果" else "下一局", fontSize = 18.sp)
-        } else Text("等房主繼續…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Suspense: rows flip open from last place up to the winner, one beat at a time.
+    val rows = st.players.filter { it.connected && it.inRound }.sortedWith(
+        compareByDescending<PlayerView> { it.id == st.winnerId }.thenByDescending { it.rank }.thenByDescending { it.dice.sum() })
+    val n = rows.size
+    var step by remember { mutableIntStateOf(0) }
+    var celebrate by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    LaunchedEffect(Unit) {
+        for (s in 1..(2 * n + 1)) { delay(550); step = s }
+        celebrate = true
+        if (!st.tie) {
+            SoundKit.playWin()
+            view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
+            Header(st, vm)
+            Spacer(Modifier.height(12.dp))
+            val bannerScale by animateFloatAsState(if (celebrate) 1f else 0.6f, spring(0.45f, Spring.StiffnessLow), label = "banner")
+            Text(
+                when {
+                    !celebrate -> "開牌中…"
+                    st.tie -> "平手！"
+                    else -> "🏆 這局贏家:" + (st.players.firstOrNull { it.id == st.winnerId }?.name ?: "")
+                },
+                fontSize = 22.sp, fontWeight = FontWeight.Black,
+                color = if (celebrate && !st.tie) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { scaleX = bannerScale; scaleY = bannerScale; transformOrigin = TransformOrigin(0f, 0.5f) },
+            )
+            Spacer(Modifier.height(16.dp))
+            rows.forEachIndexed { i, p ->
+                val k = n - 1 - i   // reveal order: last place first
+                RevealRow(p, open = step >= 2 * k + 1, showHand = step >= 2 * k + 2, glow = celebrate && p.id == st.winnerId)
+            }
+            Spacer(Modifier.height(24.dp))
+            if (st.amHost) Button({ vm.next() }, Modifier.fillMaxWidth().height(54.dp).graphicsLayer { alpha = if (celebrate) 1f else 0.4f }) {
+                Text(if (st.round >= st.rounds) "看總結果" else "下一局", fontSize = 18.sp)
+            } else Text("等房主繼續…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (celebrate && !st.tie) Confetti()
     }
 }
 
 @Composable
-private fun ResultRow(p: PlayerView, win: Boolean) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+private fun RevealRow(p: PlayerView, open: Boolean, showHand: Boolean, glow: Boolean) {
+    val pulse = rememberInfiniteTransition(label = "glow")
+    val glowA by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "glowA")
+    val handScale by animateFloatAsState(if (showHand) 1f else 0.2f, spring(0.4f, Spring.StiffnessMediumLow), label = "hand")
+    val gold = MaterialTheme.colorScheme.primary
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .then(if (glow) Modifier.shadow((14 * glowA).dp, RoundedCornerShape(12.dp), ambientColor = gold, spotColor = gold)
+                .border(2.5.dp, gold.copy(alpha = glowA), RoundedCornerShape(12.dp)) else Modifier),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (win) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+            containerColor = if (glow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text((if (win) "🏆 " else "") + p.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text(p.hand ?: "", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text((if (glow) "🏆 " else "") + p.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Text(p.hand ?: "", color = gold, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                    modifier = Modifier.graphicsLayer { scaleX = handScale; scaleY = handScale; alpha = if (showHand) 1f else 0f })
             }
             Spacer(Modifier.height(8.dp))
             FeltTray(rim = 4.dp, spacing = 6.dp, vertical = 12.dp) {
-                p.dice.forEach { Die(it, size = 40) }
+                // covered until this row's turn, then each die tumbles open
+                p.dice.forEachIndexed { i, v -> AnimatedDie(if (open) v else -1, size = 40, animateOnAppear = false, delayMs = i * 70) }
             }
         }
     }
@@ -307,22 +363,55 @@ private fun ResultRow(p: PlayerView, win: Boolean) {
 @Composable
 private fun Over(vm: GameController, st: StateView) {
     val champ = st.players.firstOrNull { it.id == st.championId }
-    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Header(st, vm)
-        Spacer(Modifier.height(24.dp))
-        Text("🏆", fontSize = 54.sp)
-        Text(if (champ != null) "${champ.name} 獲勝！" else "平手！", fontSize = 26.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(20.dp))
-        st.players.filter { it.connected }.sortedByDescending { it.wins }.forEach {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Text((if (it.id == st.championId) "👑 " else "") + it.name, Modifier.weight(1f), fontSize = 17.sp)
-                Text("${it.wins} 勝", fontWeight = FontWeight.Bold)
-            }
+    var shown by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    LaunchedEffect(Unit) {
+        delay(150); shown = true
+        if (champ != null) {
+            SoundKit.playWin()
+            view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS)
         }
-        Spacer(Modifier.height(28.dp))
-        if (st.amHost) Button({ vm.restart() }, Modifier.fillMaxWidth().height(54.dp)) { Text("再玩一場", fontSize = 18.sp) }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton({ vm.leave() }, Modifier.fillMaxWidth().height(54.dp)) { Text("離開") }
+    }
+    val pop by animateFloatAsState(if (shown) 1f else 0.1f, spring(0.45f, Spring.StiffnessLow), label = "pop")
+    val shine = rememberInfiniteTransition(label = "shine")
+    val glow by shine.animateFloat(0.3f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "glow")
+    val gold = MaterialTheme.colorScheme.primary
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Header(st, vm)
+            Spacer(Modifier.height(24.dp))
+            Text(if (champ == null) "🤝" else "🏆", fontSize = 84.sp,
+                modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop; rotationZ = (1 - pop) * -40 })
+            Text(if (champ != null) "${champ.name} 獲勝！" else "平手！", fontSize = 32.sp, fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+                style = androidx.compose.ui.text.TextStyle(
+                    brush = Brush.verticalGradient(listOf(Color(0xFFFFE68C), gold, Color(0xFFCC8C26))),
+                    shadow = androidx.compose.ui.graphics.Shadow(gold.copy(alpha = glow), blurRadius = 24f * glow)),
+                modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop; alpha = minOf(1f, pop) })
+            if (champ != null) Text("總冠軍", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(20.dp))
+            st.players.filter { it.connected }.sortedByDescending { it.wins }.forEachIndexed { i, p ->
+                var vis by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(500L + i * 120L); vis = true }
+                val a by animateFloatAsState(if (vis) 1f else 0f, tween(400), label = "row")
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .graphicsLayer { alpha = a; translationY = (1 - a) * 60f }
+                    .background(if (p.id == st.championId) gold.copy(alpha = 0.2f) else Color(0x40000000), RoundedCornerShape(12.dp))
+                    .padding(14.dp)) {
+                    Text((if (p.id == st.championId) "👑 " else "") + p.name, Modifier.weight(1f), fontSize = 17.sp,
+                        fontWeight = if (p.id == st.championId) FontWeight.Bold else FontWeight.Normal)
+                    Text("${p.wins} 勝", fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+            if (st.amHost) Button({ vm.restart() }, Modifier.fillMaxWidth().height(54.dp)) { Text("再玩一場", fontSize = 18.sp) }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton({ vm.leave() }, Modifier.fillMaxWidth().height(54.dp)) { Text("離開") }
+        }
+        if (champ != null) {
+            Confetti(count = 120)
+            Confetti(rain = true, count = 160, duration = 6f)
+        }
     }
 }
 
