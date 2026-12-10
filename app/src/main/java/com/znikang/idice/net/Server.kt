@@ -106,6 +106,8 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
             "start" -> if (from == hostId) game.start()
             "next" -> if (from == hostId) game.next()
             "restart" -> if (from == hostId) game.restart()
+            "addBot" -> if (from == hostId) game.addBot()?.version = GAME_VERSION
+            "removeBot" -> if (from == hostId) game.removeBot(o.optString("id"))
         }
     }
 
@@ -125,6 +127,19 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
             }
         }
         parseState(game.toJson(hostId))?.let { onState(it) }
+        scheduleBots()
+    }
+
+    /** 電腦玩家: one move after a short, human-ish pause; each move publishes and schedules the next. */
+    private var botPending = false
+    private fun scheduleBots() {
+        if (botPending || game.phase != com.znikang.idice.game.Phase.ROLLING || !game.hasBots) return
+        botPending = true
+        scope.launch(gameThread) {
+            kotlinx.coroutines.delay((700..1300).random().toLong())
+            botPending = false
+            if (game.botMove()) publish()
+        }
     }
 
     fun stop() {

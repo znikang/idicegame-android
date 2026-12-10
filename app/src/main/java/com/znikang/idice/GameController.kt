@@ -162,6 +162,8 @@ class GameController(app: Application) : AndroidViewModel(app) {
     fun take(idx: List<Int>) = send(Intent.take(idx))
     fun next() = send(Intent.next())
     fun restart() = send(Intent.restart())
+    fun addBot() = send(Intent.addBot())
+    fun removeBot(id: String) = send(Intent.removeBot(id))
 
     /** Shake: roll your dice if you still need to; otherwise use your once-per-局 re-roll as caller. */
     fun shakeRoll() {

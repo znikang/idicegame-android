@@ -16,6 +16,7 @@ import com.znikang.idice.GameController
 import com.znikang.idice.Role
 import com.znikang.idice.SoundKit
 import com.znikang.idice.game.MAX_TAKE
+import com.znikang.idice.game.MAX_PLAYERS
 import com.znikang.idice.game.Phase
 import com.znikang.idice.net.PlayerView
 import com.znikang.idice.net.Room
@@ -151,13 +152,21 @@ private fun Lobby(vm: GameController, st: StateView) {
         Spacer(Modifier.height(8.dp))
         st.players.filter { it.connected }.forEach {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (it.host) "👑" else "🎲", fontSize = 18.sp)
+                Text(if (it.host) "👑" else if (it.bot) "🤖" else "🎲", fontSize = 18.sp)
                 Spacer(Modifier.width(10.dp))
                 Text(it.name + (if (it.id == st.you) "（你）" else ""), fontSize = 17.sp, modifier = Modifier.weight(1f))
-                val same = it.ver == st.hostVer
-                Text(if (it.ver.isEmpty()) "舊版" else "v${it.ver}", fontSize = 12.sp,
-                    color = if (same) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFF8A80))
+                if (it.bot) {
+                    if (st.amHost) TextButton({ vm.removeBot(it.id) }) { Text("移除", fontSize = 13.sp) }
+                } else {
+                    val same = it.ver == st.hostVer
+                    Text(if (it.ver.isEmpty()) "舊版" else "v${it.ver}", fontSize = 12.sp,
+                        color = if (same) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFF8A80))
+                }
             }
+        }
+        if (st.amHost && st.players.count { it.connected } < MAX_PLAYERS) {
+            OutlinedButton({ vm.addBot() }) { Text("＋ 加電腦玩家") }
+            Text("一個人也能玩:加電腦玩家當對手。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(20.dp))
         if (st.amHost) {

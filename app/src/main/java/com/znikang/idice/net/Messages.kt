@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** Newline-delimited JSON over TCP, byte-for-byte compatible with the iOS client/host. */
 
 /** Game/protocol version — bump on every rule or protocol change; must match on iOS. */
-const val GAME_VERSION = "1.7"
+const val GAME_VERSION = "1.8"
 
 fun Game.toJson(you: String): String {
     val o = JSONObject()
@@ -33,7 +33,7 @@ fun Game.toJson(you: String): String {
     for (p in players) {
         val j = JSONObject()
         j.put("id", p.id); j.put("name", p.name); j.put("wins", p.wins)
-        j.put("connected", p.connected); j.put("host", p.isHost)
+        j.put("connected", p.connected); j.put("host", p.isHost); j.put("bot", p.isBot)
         // Hidden information: you see your own dice; others' dice show only once taken out
         // (and only after the whole step is done). -1 = rolled but covered, 0 = not rolled yet.
         val all = phase == Phase.REVEAL || phase == Phase.OVER || p.id == you
@@ -54,7 +54,7 @@ fun Game.toJson(you: String): String {
 }
 
 data class PlayerView(
-    val id: String, val name: String, val wins: Int, val connected: Boolean, val host: Boolean,
+    val id: String, val name: String, val wins: Int, val connected: Boolean, val host: Boolean, val bot: Boolean,
     val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int, val ver: String,
     val hand: String?, val rank: Int,
 ) {
@@ -89,7 +89,7 @@ fun parseState(line: String): StateView? {
         ps.add(
             PlayerView(
                 j.getString("id"), j.getString("name"), j.optInt("wins"),
-                j.optBoolean("connected", true), j.optBoolean("host"),
+                j.optBoolean("connected", true), j.optBoolean("host"), j.optBoolean("bot"),
                 dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"), j.optBoolean("inRound", true), j.optInt("rolls"), j.optString("ver"),
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
             )
@@ -113,6 +113,8 @@ object Intent {
     fun start() = JSONObject().put("t", "start").toString()
     fun next() = JSONObject().put("t", "next").toString()
     fun restart() = JSONObject().put("t", "restart").toString()
+    fun addBot() = JSONObject().put("t", "addBot").toString()
+    fun removeBot(id: String) = JSONObject().put("t", "removeBot").put("id", id).toString()
     fun roll() = JSONObject().put("t", "roll").toString()
     fun call(k: Int) = JSONObject().put("t", "call").put("k", k).toString()
     fun regret() = JSONObject().put("t", "regret").toString()

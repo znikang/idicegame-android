@@ -5,6 +5,7 @@ import kotlin.random.Random
 // 骰子「拿出」玩法 — pure logic, ported 1:1 with the iOS Swift engine so the two interoperate.
 
 const val DICE = 5
+const val MAX_PLAYERS = 8
 const val MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum class Phase { LOBBY, ROLLING, REVEAL, OVER }
@@ -24,6 +25,7 @@ class Player(
     var wins: Int = 0,
     var connected: Boolean = true,
     var isHost: Boolean = false,
+    var isBot: Boolean = false,        // 電腦玩家 (played by the host)
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -96,6 +98,57 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase == Phase.ROLLING) {
             if (pendingCall == null) normalizeCaller() else checkStepDone()
         }
+    }
+
+    // ---- 電腦玩家 ----
+    val hasBots get() = players.any { it.isBot && it.connected }
+
+    /** Host adds a computer player in the lobby. */
+    fun addBot(): Player? {
+        if (phase != Phase.LOBBY || players.count { it.connected } >= MAX_PLAYERS) return null
+        var n = 1
+        while (players.any { it.name == "電腦 $n" }) n++
+        val p = Player("bot-" + java.util.UUID.randomUUID(), "電腦 $n", isBot = true)
+        players.add(p)
+        return p
+    }
+
+    fun removeBot(id: String) {
+        if (phase == Phase.LOBBY) players.removeAll { it.id == id && it.isBot }
+    }
+
+    /** One computer move, if one is due (bots only look at their own dice). True if state changed. */
+    fun botMove(): Boolean {
+        if (phase != Phase.ROLLING) return false
+        val live = order
+        if (pendingCall == null) live.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
+        val cid = callerId
+        if (pendingCall == null && allRolled && cid != null) {
+            val b = player(cid)
+            if (b != null && b.isBot) {
+                val best = bestGroup(b)
+                if (!b.usedRegret && best == 1 && b.takenCount <= 2 && rng.nextBoolean()) { regret(b.id); return true }
+                call(b.id, maxOf(1, minOf(MAX_TAKE, remaining, best)))
+                return true
+            }
+        }
+        val k = pendingCall
+        if (k != null) live.firstOrNull { it.isBot && !it.steppedThisCall }?.let { take(it.id, botPicks(it).take(k)); return true }
+        return false
+    }
+
+    private fun counts(p: Player) = IntArray(7).also { c -> for (d in p.dice) if (d in 1..6) c[d]++ }
+
+    private fun bestGroup(p: Player): Int {
+        val c = counts(p)
+        return (0 until DICE).filter { !p.taken[it] && p.dice[it] in 1..6 }.maxOfOrNull { c[p.dice[it]] } ?: 1
+    }
+
+    /** Un-taken dice, best first: faces that pair up with more dice, then higher faces. */
+    private fun botPicks(p: Player): List<Int> {
+        val c = counts(p)
+        return (0 until DICE).filter { !p.taken[it] }
+            .sortedWith(compareByDescending<Int> { c[p.dice[it]] }.thenByDescending { p.dice[it] })
     }
 
     /** Host actions */

@@ -28,3 +28,20 @@ class PokerTest {
         assertTrue("five beats four", h(3, 3, 3, 3, 3) > h(6, 6, 6, 6, 1))
     }
 }
+
+class BotTest {
+    @Test fun botsFinishAGame() {
+        val g = com.znikang.idice.game.Game("0000", "host", "房主")
+        g.addBot(); g.addBot()
+        g.players.removeAll { it.id == "host" }   // bots only: they must be able to play a whole 局 alone
+        g.players[0].isHost = true
+        g.configureRounds(3)
+        g.start()
+        var guard = 0
+        while (g.phase == com.znikang.idice.game.Phase.ROLLING && guard++ < 500) {
+            if (!g.botMove()) break
+        }
+        assertEquals(com.znikang.idice.game.Phase.REVEAL, g.phase)
+        assertTrue(g.players.all { p -> p.taken.all { it } && p.dice.all { it in 1..6 } })
+    }
+}
