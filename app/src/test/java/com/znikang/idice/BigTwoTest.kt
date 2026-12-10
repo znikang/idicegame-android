@@ -69,7 +69,7 @@ class BigTwoTest {
         repeat(n) { g.addBot() }
         g.players.removeAll { it.id == "host" }
         g.players[0].isHost = true
-        g.setMode(Mode.BIGTWO)
+        g.chooseMode(Mode.BIGTWO)
         g.configureRounds(1)
         g.start()
         return g
@@ -92,7 +92,7 @@ class BigTwoTest {
     @Test fun cannotStartBigTwoWithFivePlayers() {
         val g = Game("0000", "host", "房主")
         repeat(4) { g.addBot() }
-        g.setMode(Mode.BIGTWO)
+        g.chooseMode(Mode.BIGTWO)
         g.start()
         assertEquals(Phase.LOBBY, g.phase)
     }
@@ -105,6 +105,6 @@ class BigTwoTest {
         val other = opener.hand.first { it != must }
         assertFalse(g.play(opener.id, listOf(other)))
         assertTrue(g.play(opener.id, listOf(must)))
-        assertFalse(g.pass(g.turnId!!).not() && false)
+        assertTrue(g.pass(g.turnId!!))                     // the next player may pass
     }
 }

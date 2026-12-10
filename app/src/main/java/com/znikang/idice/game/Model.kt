@@ -183,7 +183,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     /** Host actions */
     fun configureRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
 
-    fun setMode(m: Mode) { if (phase == Phase.LOBBY) mode = m }
+    fun chooseMode(m: Mode) { if (phase == Phase.LOBBY) mode = m }
 
     /** Players count allowed to start the chosen game. */
     fun canStart(): Boolean {
