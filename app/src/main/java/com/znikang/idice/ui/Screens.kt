@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -18,12 +19,13 @@ import com.znikang.idice.game.Phase
 import com.znikang.idice.net.PlayerView
 import com.znikang.idice.net.Room
 import com.znikang.idice.net.StateView
+import com.znikang.idice.net.GAME_VERSION
 
 @Composable
 fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     val st = vm.state
     when {
-        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() })
+        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() }, vm.buildInfo)
         vm.role == Role.JOINING -> RoomList(vm.rooms, vm.status, { vm.join(it, name.ifBlank { "玩家" }) }, { vm.leave() })
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
@@ -37,7 +39,7 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally, content = content)
 
 @Composable
-private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit) {
+private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit, build: String) {
     Centered {
         Text("🎲 骰子對戰", fontSize = 36.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
@@ -48,6 +50,8 @@ private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJ
         Button(onHost, Modifier.fillMaxWidth().height(56.dp)) { Text("開房間（當房主）", fontSize = 18.sp) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onJoin, Modifier.fillMaxWidth().height(56.dp)) { Text("找房間加入", fontSize = 18.sp) }
+        Spacer(Modifier.height(28.dp))
+        Text("版本 v$GAME_VERSION・Android $build", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
 
@@ -85,6 +89,10 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
         }
         TextButton({ vm.leave() }) { Text("離開") }
     }
+    if (st.hostVer.isNotEmpty() && st.hostVer != GAME_VERSION) {
+        Text("⚠ 版本不同:房主 v${st.hostVer},你 v$GAME_VERSION。請大家都更新到最新版,否則可能不同步。",
+            color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+    }
 }
 
 @Composable
@@ -98,7 +106,10 @@ private fun Lobby(vm: GameController, st: StateView) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (it.host) "👑" else "🎲", fontSize = 18.sp)
                 Spacer(Modifier.width(10.dp))
-                Text(it.name + (if (it.id == st.you) "（你）" else ""), fontSize = 17.sp)
+                Text(it.name + (if (it.id == st.you) "（你）" else ""), fontSize = 17.sp, modifier = Modifier.weight(1f))
+                val same = it.ver == st.hostVer
+                Text(if (it.ver.isEmpty()) "舊版" else "v${it.ver}", fontSize = 12.sp,
+                    color = if (same) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFF8A80))
             }
         }
         Spacer(Modifier.weight(1f))

@@ -4,26 +4,32 @@ import com.znikang.idice.game.Game
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * The host. Owns the [Game], listens for client sockets, applies their intents and broadcasts
- * the state to everyone (and to the host's own UI via [onState]). All game mutation is
- * serialized on [lock].
+ * the state to everyone (and to the host's own UI via [onState]).
+ *
+ * Every game mutation and every broadcast runs on ONE background thread ([gameThread]), so:
+ *  - nothing touches the network from the UI thread (Android forbids it — the host's own
+ *    actions like 開始遊戲 used to fail silently there and never reached the other players);
+ *  - state changes and the messages that announce them are strictly ordered.
  */
 class GameServer(val hostName: String, private val onState: (StateView) -> Unit) {
     val code = "%04d".format((0..9999).random())
     val hostId: String = UUID.randomUUID().toString()
-    private val game = Game(code, hostId, hostName)
-    private val lock = Any()
+    private val game = Game(code, hostId, hostName).also { it.players[0].version = GAME_VERSION }
 
+    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "idice-game") }
+    private val gameThread = exec.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: ServerSocket? = null
     private val clients = ConcurrentHashMap<String, Socket>()
@@ -39,72 +45,86 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
                 scope.launch { serve(sock) }
             }
         }
-        publish()
+        onGame { }
         return port
+    }
+
+    /** Run [block] on the game thread, then broadcast the new state. */
+    private fun onGame(block: () -> Unit) {
+        scope.launch(gameThread) {
+            runCatching(block)
+            publish()
+        }
     }
 
     private fun serve(sock: Socket) {
         var id: String? = null
         runCatching {
+            sock.tcpNoDelay = true
             val reader = sock.getInputStream().bufferedReader()
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isBlank()) continue
                 val o = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                if (o.optString("t") == "join" && id == null) {
-                    id = UUID.randomUUID().toString()
-                    clients[id!!] = sock
-                    synchronized(lock) { game.join(id!!, o.optString("name").ifBlank { "玩家" }) }
-                    publish()
-                } else if (id != null) {
-                    apply(id!!, o)
+                val pid = id
+                if (o.optString("t") == "join" && pid == null) {
+                    val newId = UUID.randomUUID().toString()
+                    id = newId
+                    val name = o.optString("name").ifBlank { "玩家" }
+                    val ver = o.optString("ver")
+                    onGame {
+                        clients[newId] = sock
+                        game.join(newId, name).version = ver
+                    }
+                } else if (pid != null) {
+                    onGame { apply(pid, o) }
                 }
             }
         }
         // disconnected
-        id?.let {
-            clients.remove(it)
-            synchronized(lock) { game.setConnected(it, false) }
-            publish()
+        id?.let { pid ->
+            onGame {
+                clients.remove(pid)
+                game.setConnected(pid, false)
+            }
         }
         runCatching { sock.close() }
     }
 
-    /** Apply one intent (from a client id, or the local host). */
+    /** Apply one intent (from a client id, or the local host). Game thread only. */
     private fun apply(from: String, o: JSONObject) {
-        synchronized(lock) {
-            when (o.optString("t")) {
-                "roll" -> game.roll(from)
-                "call" -> game.call(from, o.optInt("k"))
-                "regret" -> game.regret(from)
-                "take" -> {
-                    val a = o.optJSONArray("idx")
-                    val idx = if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) }
-                    game.take(from, idx)
-                }
-                "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
-                "start" -> if (from == hostId) game.start()
-                "next" -> if (from == hostId) game.next()
-                "restart" -> if (from == hostId) game.restart()
+        when (o.optString("t")) {
+            "roll" -> game.roll(from)
+            "call" -> game.call(from, o.optInt("k"))
+            "regret" -> game.regret(from)
+            "take" -> {
+                val a = o.optJSONArray("idx")
+                val idx = if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) }
+                game.take(from, idx)
             }
+            "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
+            "start" -> if (from == hostId) game.start()
+            "next" -> if (from == hostId) game.next()
+            "restart" -> if (from == hostId) game.restart()
         }
-        publish()
     }
 
-    // ---- the host acts as a local player, no socket ----
-    fun hostIntent(line: String) { apply(hostId, runCatching { JSONObject(line) }.getOrNull() ?: return) }
+    /** The host plays as a local player with no socket. Safe to call from the UI thread. */
+    fun hostIntent(line: String) {
+        val o = runCatching { JSONObject(line) }.getOrNull() ?: return
+        onGame { apply(hostId, o) }
+    }
 
+    /** Game thread only: send each client its own view, then update the host's UI. */
     private fun publish() {
-        // each client sees "you" = their own id; the host UI sees its own view
         for ((cid, sock) in clients) {
-            val json = synchronized(lock) { game.toJson(cid) }
+            val json = game.toJson(cid)
             runCatching {
                 val w = sock.getOutputStream()
                 w.write((json + "\n").toByteArray()); w.flush()
             }
         }
-        val mine = synchronized(lock) { game.toJson(hostId) }
-        parseState(mine)?.let { onState(it) }
+        parseState(game.toJson(hostId))?.let { onState(it) }
     }
 
     fun stop() {
@@ -112,5 +132,6 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
         clients.values.forEach { runCatching { it.close() } }
         clients.clear()
         scope.cancel()
+        exec.shutdown()
     }
 }

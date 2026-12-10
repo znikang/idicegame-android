@@ -17,6 +17,7 @@ class Player(
     var usedRegret: Boolean = false,
     var needsRoll: Boolean = false,
     var inRound: Boolean = false,
+    var version: String = "",          // the player's GAME_VERSION (shown in the lobby)
     var rolls: Int = 0,                // bumps on every roll/re-roll (others animate a hidden roll)
     var stepPicks: List<Int> = emptyList(),   // taken this step, hidden from others until the step ends     // playing this 局 (false = joined mid-game, watching)   // must roll (button / shake) before play continues
     var wins: Int = 0,

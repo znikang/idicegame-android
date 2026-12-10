@@ -21,6 +21,10 @@ class GameController(app: Application) : AndroidViewModel(app) {
     var state by mutableStateOf<StateView?>(null); private set
     var status by mutableStateOf(""); private set
     val rooms = mutableStateListOf<Room>()
+    /** e.g. "build 42 (abc1234)" — set by CI; "local" for a local build. */
+    val buildInfo: String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName
+    }.getOrNull() ?: ""
     var code by mutableStateOf("")   // this host's room code
 
     private var server: GameServer? = null

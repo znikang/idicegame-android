@@ -9,6 +9,9 @@ import org.json.JSONObject
 
 /** Newline-delimited JSON over TCP, byte-for-byte compatible with the iOS client/host. */
 
+/** Game/protocol version — bump on every rule or protocol change; must match on iOS. */
+const val GAME_VERSION = "1.5"
+
 fun Game.toJson(you: String): String {
     val o = JSONObject()
     o.put("t", "state")
@@ -21,6 +24,7 @@ fun Game.toJson(you: String): String {
     o.put("hostId", hostId)
     o.put("tie", tie)
     o.put("remaining", remaining)
+    o.put("ver", GAME_VERSION)
     winnerId?.let { o.put("winnerId", it) }
     championId?.let { o.put("championId", it) }
     callerId?.let { o.put("callerId", it) }
@@ -37,6 +41,7 @@ fun Game.toJson(you: String): String {
         j.put("dice", JSONArray(List(DICE) { i -> if (open[i]) p.dice[i] else if (p.dice[i] == 0) 0 else -1 }))
         j.put("taken", JSONArray(List(DICE) { i -> if (p.taken[i] && open[i]) 1 else 0 }))
         j.put("rolls", p.rolls)
+        j.put("ver", p.version)
         j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret); j.put("needsRoll", p.needsRoll); j.put("inRound", p.inRound)
         if (phase == Phase.REVEAL || phase == Phase.OVER) {
             val h = Poker.eval(p.dice)
@@ -50,7 +55,7 @@ fun Game.toJson(you: String): String {
 
 data class PlayerView(
     val id: String, val name: String, val wins: Int, val connected: Boolean, val host: Boolean,
-    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int,
+    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int, val ver: String,
     val hand: String?, val rank: Int,
 ) {
     val takenCount get() = taken.count { it }
@@ -60,7 +65,7 @@ data class StateView(
     val code: String, val phase: Phase, val rounds: Int, val round: Int, val dice: Int,
     val you: String, val hostId: String, val winnerId: String?, val championId: String?,
     val callerId: String?, val pendingCall: Int?, val remaining: Int,
-    val tie: Boolean, val players: List<PlayerView>,
+    val tie: Boolean, val players: List<PlayerView>, val hostVer: String,
 ) {
     val me get() = players.firstOrNull { it.id == you }
     val amHost get() = you == hostId
@@ -85,7 +90,7 @@ fun parseState(line: String): StateView? {
             PlayerView(
                 j.getString("id"), j.getString("name"), j.optInt("wins"),
                 j.optBoolean("connected", true), j.optBoolean("host"),
-                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"), j.optBoolean("inRound", true), j.optInt("rolls"),
+                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"), j.optBoolean("inRound", true), j.optInt("rolls"), j.optString("ver"),
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
             )
         )
@@ -98,12 +103,12 @@ fun parseState(line: String): StateView? {
         o.optString("callerId").ifEmpty { null },
         if (o.has("pendingCall")) o.optInt("pendingCall") else null,
         o.optInt("remaining", DICE),
-        o.optBoolean("tie"), ps,
+        o.optBoolean("tie"), ps, o.optString("ver"),
     )
 }
 
 object Intent {
-    fun join(name: String) = JSONObject().put("t", "join").put("name", name).toString()
+    fun join(name: String) = JSONObject().put("t", "join").put("name", name).put("ver", GAME_VERSION).toString()
     fun rounds(n: Int) = JSONObject().put("t", "rounds").put("n", n).toString()
     fun start() = JSONObject().put("t", "start").toString()
     fun next() = JSONObject().put("t", "next").toString()
