@@ -90,8 +90,8 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
         }
         TextButton({ vm.leave() }) { Text("離開") }
     }
-    if (st.hostVer.isNotEmpty() && st.hostVer != GAME_VERSION) {
-        Text("⚠ 版本不同:房主 v${st.hostVer},你 v$GAME_VERSION。請大家都更新到最新版,否則可能不同步。",
+    if (st.hostVer != GAME_VERSION) {
+        Text("⚠ 版本不同:房主${if (st.hostVer.isEmpty()) "是舊版" else " v" + st.hostVer},你 v$GAME_VERSION。請大家都更新到最新版,否則可能不同步。",
             color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
