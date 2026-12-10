@@ -11,7 +11,7 @@ import org.json.JSONObject
 /** Newline-delimited JSON over TCP, byte-for-byte compatible with the iOS client/host. */
 
 /** Game/protocol version — bump on every rule or protocol change; must match on iOS. */
-const val GAME_VERSION = "2.0"
+const val GAME_VERSION = "2.1"
 
 fun Game.toJson(you: String): String {
     val o = JSONObject()
@@ -32,6 +32,15 @@ fun Game.toJson(you: String): String {
     lastPlay?.let { lp ->
         o.put("last", JSONObject().put("by", lastBy ?: "").put("cards", JSONArray(lp.cards)).put("kind", lp.kind.label))
     }
+    drawTarget?.let { o.put("target", it) }
+    aim?.let { o.put("aim", it) }
+    loserId?.let { o.put("loserId", it) }
+    if (drawSeq > 0) {
+        val d = JSONObject().put("seq", drawSeq).put("by", drawBy ?: "").put("from", drawFrom ?: "").put("pair", JSONArray(drawPair))
+        // only the two players involved know which card moved
+        if (you == drawBy || you == drawFrom) drawCard?.let { d.put("card", it) }
+        o.put("draw", d)
+    }
     winnerId?.let { o.put("winnerId", it) }
     championId?.let { o.put("championId", it) }
     callerId?.let { o.put("callerId", it) }
@@ -51,9 +60,10 @@ fun Game.toJson(you: String): String {
         j.put("ver", p.version)
         // 大老二: everyone sees how many cards each player holds; only you see your own cards
         j.put("count", p.hand.size); j.put("score", p.score); j.put("passed", p.passed); j.put("delta", p.delta)
+        j.put("place", p.place); j.put("emote", p.emote); j.put("emoteSeq", p.emoteSeq)
         if (p.id == you || phase == Phase.REVEAL || phase == Phase.OVER) j.put("cards", JSONArray(p.hand))
         j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret); j.put("needsRoll", p.needsRoll); j.put("inRound", p.inRound)
-        if (phase == Phase.REVEAL || phase == Phase.OVER) {
+        if (mode == Mode.DICE && (phase == Phase.REVEAL || phase == Phase.OVER)) {
             val h = Poker.eval(p.dice)
             j.put("hand", h.name); j.put("rank", h.rank)
         }
@@ -68,6 +78,7 @@ data class PlayerView(
     val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int, val ver: String,
     val hand: String?, val rank: Int,
     val count: Int = 0, val cards: List<Int>? = null, val score: Int = 0, val passed: Boolean = false, val delta: Int = 0,
+    val place: Int = -1, val emote: String = "", val emoteSeq: Int = 0,
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -79,7 +90,12 @@ data class StateView(
     val tie: Boolean, val players: List<PlayerView>, val hostVer: String,
     val mode: Mode = Mode.DICE, val turnId: String? = null, val must: Int? = null,
     val lastBy: String? = null, val lastCards: List<Int> = emptyList(), val lastKind: String? = null,
+    // 抽鬼牌
+    val target: String? = null, val aim: Int? = null, val loserId: String? = null,
+    val drawSeq: Int = 0, val drawBy: String? = null, val drawFrom: String? = null,
+    val drawCard: Int? = null, val drawPair: List<Int> = emptyList(),
 ) {
+    val amTarget get() = you == target
     val amTurn get() = you == turnId
     fun nameOf(id: String?) = players.firstOrNull { it.id == id }?.name ?: ""
     val me get() = players.firstOrNull { it.id == you }
@@ -109,6 +125,7 @@ fun parseState(line: String): StateView? {
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
                 j.optInt("count"), j.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getInt(it) } },
                 j.optInt("score"), j.optBoolean("passed"), j.optInt("delta"),
+                j.optInt("place", -1), j.optString("emote"), j.optInt("emoteSeq"),
             )
         )
     }
@@ -121,14 +138,25 @@ fun parseState(line: String): StateView? {
         if (o.has("pendingCall")) o.optInt("pendingCall") else null,
         o.optInt("remaining", DICE),
         o.optBoolean("tie"), ps, o.optString("ver"),
-        if (o.optString("mode") == "bigtwo") Mode.BIGTWO else Mode.DICE,
+        parseMode(o.optString("mode")),
         o.optString("turnId").ifEmpty { null },
         if (o.has("must")) o.optInt("must") else null,
         o.optJSONObject("last")?.optString("by")?.ifEmpty { null },
         o.optJSONObject("last")?.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList(),
         o.optJSONObject("last")?.optString("kind")?.ifEmpty { null },
+        o.optString("target").ifEmpty { null },
+        if (o.has("aim")) o.optInt("aim") else null,
+        o.optString("loserId").ifEmpty { null },
+        o.optJSONObject("draw")?.optInt("seq") ?: 0,
+        o.optJSONObject("draw")?.optString("by")?.ifEmpty { null },
+        o.optJSONObject("draw")?.optString("from")?.ifEmpty { null },
+        o.optJSONObject("draw")?.let { d -> if (d.has("card")) d.optInt("card") else null },
+        o.optJSONObject("draw")?.optJSONArray("pair")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList(),
     )
 }
+
+fun parseMode(s: String) = Mode.values().firstOrNull { it.name.lowercase() == s } ?: Mode.DICE
+
 
 object Intent {
     fun join(name: String) = JSONObject().put("t", "join").put("name", name).put("ver", GAME_VERSION).toString()
@@ -145,4 +173,8 @@ object Intent {
     fun mode(m: Mode) = JSONObject().put("t", "mode").put("m", m.name.lowercase()).toString()
     fun play(cards: List<Int>) = JSONObject().put("t", "play").put("cards", JSONArray(cards)).toString()
     fun pass() = JSONObject().put("t", "pass").toString()
+    fun draw(i: Int) = JSONObject().put("t", "draw").put("i", i).toString()
+    fun aim(i: Int) = JSONObject().put("t", "aim").put("i", i).toString()
+    fun shuffle() = JSONObject().put("t", "shuffle").toString()
+    fun emote(e: String) = JSONObject().put("t", "emote").put("e", e).toString()
 }

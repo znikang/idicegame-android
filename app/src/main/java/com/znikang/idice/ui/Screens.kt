@@ -60,7 +60,9 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
         st.phase == Phase.ROLLING -> Play(vm, st)
+        st.phase == Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.OLDMAID -> PlayOldMaid(vm, st)
         st.phase == Phase.PLAYING -> PlayBigTwo(vm, st)
+        st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.OLDMAID -> RevealOldMaid(vm, st)
         st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.BIGTWO -> RevealBigTwo(vm, st)
         st.phase == Phase.REVEAL -> Reveal(vm, st)
         st.phase == Phase.OVER -> Over(vm, st)
@@ -394,7 +396,7 @@ private fun Over(vm: GameController, st: StateView) {
                 modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop; alpha = minOf(1f, pop) })
             if (champ != null) Text("總冠軍", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(20.dp))
-            st.players.filter { it.connected }.sortedByDescending { if (st.mode == com.znikang.idice.game.Mode.BIGTWO) it.score else it.wins }.forEachIndexed { i, p ->
+            st.players.filter { it.connected }.sortedByDescending { if (st.mode != com.znikang.idice.game.Mode.DICE) it.score else it.wins }.forEachIndexed { i, p ->
                 var vis by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(500L + i * 120L); vis = true }
                 val a by animateFloatAsState(if (vis) 1f else 0f, tween(400), label = "row")
@@ -404,7 +406,7 @@ private fun Over(vm: GameController, st: StateView) {
                     .padding(14.dp)) {
                     Text((if (p.id == st.championId) "👑 " else "") + p.name, Modifier.weight(1f), fontSize = 17.sp,
                         fontWeight = if (p.id == st.championId) FontWeight.Bold else FontWeight.Normal)
-                    Text(if (st.mode == com.znikang.idice.game.Mode.BIGTWO) "${p.score} 分" else "${p.wins} 勝", fontWeight = FontWeight.Bold)
+                    Text(if (st.mode != com.znikang.idice.game.Mode.DICE) "${p.score} 分" else "${p.wins} 勝", fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(28.dp))

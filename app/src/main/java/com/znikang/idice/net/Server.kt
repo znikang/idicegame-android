@@ -103,7 +103,11 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
                 game.take(from, idx)
             }
             "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
-            "mode" -> if (from == hostId) game.chooseMode(if (o.optString("m") == "bigtwo") com.znikang.idice.game.Mode.BIGTWO else com.znikang.idice.game.Mode.DICE)
+            "mode" -> if (from == hostId) game.chooseMode(parseMode(o.optString("m")))
+            "draw" -> game.draw(from, o.optInt("i", -1))
+            "aim" -> game.aimAt(from, o.optInt("i", -1))
+            "shuffle" -> game.shuffleHand(from)
+            "emote" -> game.emote(from, o.optString("e"))
             "play" -> {
                 val a = o.optJSONArray("cards")
                 game.play(from, if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) })

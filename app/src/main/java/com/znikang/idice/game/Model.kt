@@ -10,7 +10,7 @@ const val MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum class Phase { LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
 
-enum class Mode { DICE, BIGTWO }
+enum class Mode { DICE, BIGTWO, OLDMAID }
 
 const val BIGTWO_MAX = 4
 
@@ -35,6 +35,10 @@ class Player(
     var score: Int = 0,
     var passed: Boolean = false,       // passed since the last play in this trick
     var delta: Int = 0,                // score change in the last 局
+    // 抽鬼牌
+    var place: Int = -1,               // finishing order this 局 (0 = first out), -1 = still holding cards
+    var emote: String = "",            // quick reaction (😏 😱 …)
+    var emoteSeq: Int = 0,
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -93,6 +97,16 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     var passes = 0
     var mustInclude: Int? = null      // the opening play must contain this card (♣3, or the lowest dealt)
 
+    // 抽鬼牌 state (valid during PLAYING): turnId draws from [drawTarget]
+    var aim: Int? = null              // the card index the drawer is pointing at (shown live to everyone)
+    var drawSeq = 0                   // bumps on every draw
+    var drawBy: String? = null
+    var drawFrom: String? = null
+    var drawCard: Int? = null         // only sent to the two players involved
+    var drawPair: List<Int> = emptyList()
+    var loserId: String? = null
+    private var outCount = 0
+
     // take-out state (valid during ROLLING)
     var remaining = DICE
     var callerIndex = 0
@@ -116,6 +130,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase == Phase.ROLLING) {
             if (pendingCall == null) normalizeCaller() else checkStepDone()
         }
+        if (phase == Phase.PLAYING && !on && mode == Mode.OLDMAID) { oldMaidLeave(id); return }
         if (phase == Phase.PLAYING && !on) {
             val live = order
             when {
@@ -147,7 +162,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** One computer move, if one is due (bots only look at their own dice / cards). True if state changed. */
     fun botMove(): Boolean {
-        if (phase == Phase.PLAYING) return botBigTwo()
+        if (phase == Phase.PLAYING) return if (mode == Mode.OLDMAID) botOldMaid() else botBigTwo()
         if (phase != Phase.ROLLING) return false
         val live = order
         if (pendingCall == null) live.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
@@ -199,6 +214,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     private fun beginRound() {
         if (mode == Mode.BIGTWO) { beginBigTwo(); return }
+        if (mode == Mode.OLDMAID) { beginOldMaid(); return }
         phase = Phase.ROLLING
         winnerId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
@@ -291,7 +307,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (round >= rounds) {
             phase = Phase.OVER
             val live = order
-            val pts: (Player) -> Int = { if (mode == Mode.BIGTWO) it.score else it.wins }
+            val pts: (Player) -> Int = { if (mode != Mode.DICE) it.score else it.wins }
             val max = live.maxOfOrNull(pts) ?: 0
             val tops = live.filter { pts(it) == max }
             championId = if (tops.size == 1) tops[0].id else null
@@ -306,7 +322,9 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         round = 0; winnerId = null; championId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
         turnId = null; lastPlay = null; lastBy = null; passes = 0; mustInclude = null
+        aim = null; drawBy = null; drawFrom = null; drawCard = null; drawPair = emptyList(); loserId = null
         for (p in players) {
+            p.place = -1
             p.wins = 0; p.score = 0; p.delta = 0; p.hand = mutableListOf(); p.passed = false
             p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
         }
@@ -401,5 +419,138 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         val othersMin = order.filter { it.id != b.id }.minOfOrNull { it.hand.size } ?: 13
         if (pick.cards.any { Cards.rank(it) == 12 } && othersMin > 5 && rng.nextInt(3) == 0) return pass(b.id)
         return play(b.id, pick.cards)
+    }
+
+    // ---------------- 抽鬼牌 ----------------
+
+    /** Quick reaction, any time. */
+    fun emote(id: String, e: String) {
+        val p = player(id) ?: return
+        if (e.isEmpty() || e.length > 8) return
+        p.emote = e; p.emoteSeq++
+    }
+
+    private val holders get() = order.filter { it.hand.isNotEmpty() }
+
+    /** The next seated player after [id] who still holds cards (not [id] itself). */
+    private fun nextHolder(id: String): Player? {
+        val all = players.filter { it.connected && it.inRound || it.id == id }
+        val i = all.indexOfFirst { it.id == id }
+        if (i < 0) return holders.firstOrNull { it.id != id }
+        for (k in 1 until all.size) {
+            val p = all[(i + k) % all.size]
+            if (p.connected && p.inRound && p.hand.isNotEmpty()) return p
+        }
+        return null
+    }
+
+    /** Who the current drawer draws from. */
+    val drawTarget: String? get() = if (phase == Phase.PLAYING && mode == Mode.OLDMAID) turnId?.let { nextHolder(it)?.id } else null
+
+    /** Throw away every pair (same rank) from a hand; returns the discarded cards. */
+    private fun discardPairs(p: Player): List<Int> {
+        val out = mutableListOf<Int>()
+        for ((_, cs) in p.hand.filter { it != Cards.JOKER }.groupBy { Cards.rank(it) }) {
+            out += cs.take(cs.size / 2 * 2)
+        }
+        p.hand.removeAll(out)
+        return out
+    }
+
+    private fun markOut(p: Player) { if (p.place < 0 && p.hand.isEmpty()) p.place = outCount++ }
+
+    private fun beginOldMaid() {
+        phase = Phase.PLAYING
+        winnerId = null; tie = false; loserId = null
+        aim = null; drawBy = null; drawFrom = null; drawCard = null; drawPair = emptyList(); outCount = 0
+        for (p in players) { p.inRound = p.connected; p.hand = mutableListOf(); p.place = -1; p.delta = 0 }
+        val live = order
+        if (live.isEmpty()) return
+        val first = (round - 1).coerceAtLeast(0) % live.size
+        val deck = ((0 until 52) + Cards.JOKER).shuffled(rng)
+        deck.forEachIndexed { i, c -> live[(first + i) % live.size].hand.add(c) }
+        for (k in live.indices) { val p = live[(first + k) % live.size]; discardPairs(p); p.hand.shuffle(rng); markOut(p) }
+        val start = (0 until live.size).map { live[(first + it) % live.size] }.firstOrNull { it.hand.isNotEmpty() }
+        turnId = start?.id
+        checkOldMaidEnd()
+    }
+
+    /** The drawer points at a card (not drawn yet) — everyone sees it live. */
+    fun aimAt(id: String, idx: Int) {
+        if (phase != Phase.PLAYING || mode != Mode.OLDMAID || id != turnId) return
+        val t = drawTarget?.let { player(it) } ?: return
+        aim = idx.takeIf { it in t.hand.indices }
+    }
+
+    /** The player being drawn from mixes up their cards. */
+    fun shuffleHand(id: String) {
+        if (phase != Phase.PLAYING || mode != Mode.OLDMAID) return
+        val p = player(id) ?: return
+        p.hand.shuffle(rng)
+        if (id == drawTarget) aim = null
+    }
+
+    /** Draw the card at [idx] from the player after you. */
+    fun draw(id: String, idx: Int): Boolean {
+        if (phase != Phase.PLAYING || mode != Mode.OLDMAID || id != turnId) return false
+        val p = player(id) ?: return false
+        val t = drawTarget?.let { player(it) } ?: return false
+        if (idx !in t.hand.indices) return false
+        val card = t.hand.removeAt(idx)
+        p.hand.add(card)
+        val mate = p.hand.firstOrNull { it != card && it != Cards.JOKER && card != Cards.JOKER && Cards.rank(it) == Cards.rank(card) }
+        drawPair = if (mate != null) { p.hand.remove(mate); p.hand.remove(card); listOf(mate, card) } else emptyList()
+        drawBy = id; drawFrom = t.id; drawCard = card; drawSeq++; aim = null
+        t.hand.shuffle(rng)
+        markOut(t); markOut(p)
+        if (checkOldMaidEnd()) return true
+        turnId = nextHolder(id)?.id
+        return true
+    }
+
+    /** One left holding cards (the joker) → round over. */
+    private fun checkOldMaidEnd(): Boolean {
+        val h = holders
+        if (h.size > 1) return false
+        endOldMaid(h.firstOrNull())
+        return true
+    }
+
+    private fun endOldMaid(loser: Player?) {
+        phase = Phase.REVEAL
+        turnId = null; aim = null; tie = false
+        loserId = loser?.id
+        val live = order
+        val n = live.size
+        // 先出完的人分數高:第 1 個出完 n-1 分 … 拿著鬼牌的人 0 分
+        for (p in live) {
+            p.delta = if (p.id == loserId || p.place < 0) 0 else maxOf(0, n - 1 - p.place)
+            p.score += p.delta
+        }
+        val w = live.filter { it.place >= 0 }.minByOrNull { it.place }
+        winnerId = w?.id
+        w?.wins = (w?.wins ?: 0) + 1
+    }
+
+    /** Someone left mid-round: hand their cards to the next holder so every pair can still be made. */
+    private fun oldMaidLeave(id: String) {
+        val p = player(id) ?: return
+        val heir = nextHolder(id)
+        if (p.hand.isNotEmpty() && heir != null) {
+            heir.hand.addAll(p.hand); p.hand.clear()
+            discardPairs(heir); heir.hand.shuffle(rng); markOut(heir)
+        }
+        if (checkOldMaidEnd()) return
+        if (turnId == id || player(turnId ?: "")?.hand?.isEmpty() != false) turnId = heir?.takeIf { it.hand.isNotEmpty() }?.id ?: holders.firstOrNull()?.id
+        aim = null
+    }
+
+    /** 電腦玩家 for 抽鬼牌: point at a card or two, then draw at random. */
+    private fun botOldMaid(): Boolean {
+        val b = turnId?.let { player(it) } ?: return false
+        if (!b.isBot) return false
+        val t = drawTarget?.let { player(it) } ?: return false
+        if (aim == null && rng.nextInt(3) != 0) { aim = rng.nextInt(t.hand.size); return true }
+        return draw(b.id, aim?.takeIf { rng.nextInt(3) != 0 } ?: rng.nextInt(t.hand.size))
     }
 }

@@ -12,10 +12,11 @@ object Cards {
     val RANKS = listOf("3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2")
     val SUITS = listOf("♣", "♦", "♥", "♠")
     const val CLUB_3 = 0
+    const val JOKER = 52        // 抽鬼牌 only
 
     fun rank(c: Int) = c / 4
     fun suit(c: Int) = c % 4
-    fun name(c: Int) = SUITS[suit(c)] + RANKS[rank(c)]
+    fun name(c: Int) = if (c == JOKER) "鬼牌" else SUITS[suit(c)] + RANKS[rank(c)]
     fun isRed(c: Int) = suit(c) == 1 || suit(c) == 2
 
     /** Natural position n (A may be 1 or 14, 2 is 2) -> rank index. */

@@ -107,6 +107,24 @@ fun Rules(onBack: () -> Unit) {
         Section("計分") {
             Bullet("輸家手上剩幾張就扣幾分，贏家拿走所有扣分。幾局打完，總分最高的人是冠軍。")
         }
+
+        Spacer(Modifier.height(28.dp))
+        Text("👻 抽鬼牌", fontSize = 26.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+        Text("房主在大廳選「抽鬼牌」。2 人以上，可以加電腦玩家。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("怎麼玩") {
+            Bullet("1. 一副牌加一張鬼牌，全部發完。手上同點數的兩張自動配成一對丟掉。")
+            Bullet("2. 輪到你時，從下一位玩家手上抽一張（你只看得到牌背）。先點一張，再按「抽這張」。")
+            Bullet("3. 抽到能配對的牌就丟掉那一對；手牌出完的人就安全了。")
+            Bullet("4. 最後拿著鬼牌的人輸。")
+        }
+        Section("互動") {
+            Bullet("你點哪張牌，對方會即時看到你的手指停在哪張 👆 —— 他知道那是不是鬼牌。")
+            Bullet("被抽的人可以隨時按「洗牌」把牌打亂。")
+            Bullet("下面的表情 😏 😱 🙏 可以丟給大家看，虛張聲勢。")
+        }
+        Section("計分") {
+            Bullet("越早出完分數越高：第 1 個出完拿（人數−1）分，依序遞減，拿著鬼牌的人 0 分。幾局打完，總分最高的人是冠軍。")
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

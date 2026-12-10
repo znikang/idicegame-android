@@ -48,6 +48,21 @@ fun CardFace(card: Int, width: Dp, selected: Boolean = false, modifier: Modifier
     val color = if (Cards.isRed(card)) RedSuit else BlackSuit
     val gold = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(width * 0.14f)
+    if (card == Cards.JOKER) {
+        Box(
+            modifier.size(width, width * 1.42f)
+                .shadow(if (selected) 8.dp else 2.dp, shape)
+                .background(Color(0xFFF3E8FF), shape)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) gold else Color(0xFF7B3FC4), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🃏", fontSize = (width.value * 0.5f).sp, lineHeight = (width.value * 0.55f).sp)
+                Text("鬼", color = Color(0xFF7B3FC4), fontWeight = FontWeight.Black, fontSize = (width.value * 0.28f).sp, lineHeight = (width.value * 0.3f).sp)
+            }
+        }
+        return
+    }
     Box(
         modifier.size(width, width * 1.42f)
             .shadow(if (selected) 8.dp else 2.dp, shape)
@@ -90,13 +105,14 @@ fun ModePicker(vm: GameController, st: StateView) {
     if (st.amHost) {
         Text("玩什麼", fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(st.mode == Mode.DICE, { vm.setMode(Mode.DICE) }, { Text("🎲 骰子") })
-            FilterChip(st.mode == Mode.BIGTWO, { vm.setMode(Mode.BIGTWO) }, { Text("🃏 大老二(2–4 人)") })
+            FilterChip(st.mode == Mode.BIGTWO, { vm.setMode(Mode.BIGTWO) }, { Text("🃏 大老二 2–4 人") })
+            FilterChip(st.mode == Mode.OLDMAID, { vm.setMode(Mode.OLDMAID) }, { Text("👻 抽鬼牌") })
         }
         Spacer(Modifier.height(16.dp))
     } else {
-        Text("遊戲:" + if (st.mode == Mode.BIGTWO) "🃏 大老二" else "🎲 骰子", fontWeight = FontWeight.Bold)
+        Text("遊戲:" + modeLabel(st.mode), fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -264,6 +280,8 @@ fun RevealBigTwo(vm: GameController, st: StateView) {
         Confetti()
     }
 }
+
+fun modeLabel(m: Mode) = when (m) { Mode.DICE -> "🎲 骰子"; Mode.BIGTWO -> "🃏 大老二"; Mode.OLDMAID -> "👻 抽鬼牌" }
 
 /** Lobby helper: can the host start the chosen game with this many players? */
 fun bigTwoStartHint(st: StateView): String? {
