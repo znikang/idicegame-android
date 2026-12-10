@@ -66,7 +66,7 @@ fun Game.toJson(you: String): String {
         j.put("ver", p.version)
         // 大老二: everyone sees how many cards each player holds; only you see your own cards
         j.put("count", p.hand.size); j.put("score", p.score); j.put("passed", p.passed); j.put("delta", p.delta)
-        j.put("place", p.place); j.put("emote", p.emote); j.put("emoteSeq", p.emoteSeq)
+        j.put("place", p.place); j.put("emote", p.emote); j.put("emoteSeq", p.emoteSeq); j.put("shaking", p.shaking)
         if (p.id == you || phase == Phase.REVEAL || phase == Phase.OVER) j.put("cards", JSONArray(p.hand))
         j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret); j.put("needsRoll", p.needsRoll); j.put("inRound", p.inRound)
         if (mode == Mode.DICE && (phase == Phase.REVEAL || phase == Phase.OVER)) {
@@ -84,7 +84,7 @@ data class PlayerView(
     val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int, val ver: String,
     val hand: String?, val rank: Int,
     val count: Int = 0, val cards: List<Int>? = null, val score: Int = 0, val passed: Boolean = false, val delta: Int = 0,
-    val place: Int = -1, val emote: String = "", val emoteSeq: Int = 0,
+    val place: Int = -1, val emote: String = "", val emoteSeq: Int = 0, val shaking: Boolean = false,
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -147,7 +147,7 @@ fun parseState(line: String): StateView? {
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
                 j.optInt("count"), j.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getInt(it) } },
                 j.optInt("score"), j.optBoolean("passed"), j.optInt("delta"),
-                j.optInt("place", -1), j.optString("emote"), j.optInt("emoteSeq"),
+                j.optInt("place", -1), j.optString("emote"), j.optInt("emoteSeq"), j.optBoolean("shaking"),
             )
         )
     }
@@ -210,4 +210,5 @@ object Intent {
     fun emote(e: String) = JSONObject().put("t", "emote").put("e", e).toString()
     fun bid(c: Int, f: Int, z: Boolean) = JSONObject().put("t", "bid").put("c", c).put("f", f).put("z", z).toString()
     fun open() = JSONObject().put("t", "open").toString()
+    fun shaking(on: Boolean) = JSONObject().put("t", "shaking").put("on", on).toString()
 }

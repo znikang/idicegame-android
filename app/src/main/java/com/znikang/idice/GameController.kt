@@ -172,6 +172,62 @@ class GameController(app: Application) : AndroidViewModel(app) {
     fun emote(e: String) = send(Intent.emote(e))
     fun bid(c: Int, f: Int, z: Boolean) = send(Intent.bid(c, f, z))
     fun openBid() = send(Intent.open())
+
+    // ---- 吹牛 dice cup: shake the phone (or hold the button) to rattle, stop to slam it down ----
+    /** True while you're shaking your cup (drives the wobble + rattle). */
+    var cupShaking by mutableStateOf(false); private set
+    /** Bumps when your cup slams down (drives the thud). */
+    var cupSlams by mutableStateOf(0); private set
+    private var shakeStart = 0L
+    private var lastJolt = 0L
+    private var holding = false
+    private var slammedRound = -1     // one roll per 局: ignore late jolts after the slam
+
+    private fun cupReady(): Boolean {
+        val st = state ?: return false
+        return st.phase == com.znikang.idice.game.Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.LIAR &&
+            st.me?.needsRoll == true && !st.spectating && st.round != slammedRound
+    }
+
+    private fun cupStart() {
+        if (cupShaking || !cupReady()) return
+        cupShaking = true
+        shakeStart = System.currentTimeMillis()
+        send(Intent.shaking(true))
+        // watcher: when the jolts stop, slam the cup down (or give up if it was just a twitch)
+        viewModelScope.launch {
+            while (cupShaking) {
+                delay(80)
+                if (holding) continue
+                val now = System.currentTimeMillis()
+                if (now - lastJolt > 450) {
+                    if (now - shakeStart > 700) cupSlam() else { cupShaking = false; send(Intent.shaking(false)) }
+                }
+            }
+        }
+    }
+
+    private fun cupSlam() {
+        if (!cupShaking) return
+        cupShaking = false
+        if (cupReady()) { roll(); cupSlams++; slammedRound = state?.round ?: -1 }
+    }
+
+    /** Accelerometer magnitude (in g) from the shake sensor. */
+    fun motion(g: Float) {
+        if (g < 1.7f || !cupReady()) return
+        lastJolt = System.currentTimeMillis()
+        cupStart()
+    }
+
+    /** Press-and-hold the shake button (no-motion fallback). */
+    fun cupHold(down: Boolean) {
+        if (down) { holding = true; lastJolt = System.currentTimeMillis(); cupStart() }
+        else {
+            holding = false
+            if (cupShaking) cupSlam() else if (cupReady()) { roll(); cupSlams++; slammedRound = state?.round ?: -1 }
+        }
+    }
     fun removeBot(id: String) = send(Intent.removeBot(id))
 
     /** Shake: roll your dice if you still need to; otherwise use your once-per-局 re-roll as caller. */
@@ -179,7 +235,7 @@ class GameController(app: Application) : AndroidViewModel(app) {
         val st = state ?: return
         val me = st.me ?: return
         if (role != Role.HOSTING && role != Role.CLIENT) return
-        if (st.phase == com.znikang.idice.game.Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.LIAR) { if (me.needsRoll) roll(); return }
+        if (st.phase == com.znikang.idice.game.Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.LIAR) return   // the cup handles it (motion)
         if (st.phase != com.znikang.idice.game.Phase.ROLLING || st.pendingCall != null) return
         if (me.needsRoll) roll()
         else if (st.amCaller && st.allRolled && !me.usedRegret) regret()

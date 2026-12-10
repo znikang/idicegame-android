@@ -42,6 +42,7 @@ class Player(
     var place: Int = -1,               // finishing order this 局 (0 = first out), -1 = still holding cards
     var emote: String = "",            // quick reaction (😏 😱 …)
     var emoteSeq: Int = 0,
+    var shaking: Boolean = false,      // 吹牛: shaking the dice cup right now (others see it wobble)
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -254,7 +255,15 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (!p.needsRoll) return
         for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
         p.needsRoll = false
+        p.shaking = false
         p.rolls++
+    }
+
+    /** 吹牛: start/stop shaking your cup (before you've rolled) — everyone sees it wobble. */
+    fun setShaking(id: String, on: Boolean) {
+        if (phase != Phase.PLAYING || mode != Mode.LIAR) return
+        val p = player(id) ?: return
+        p.shaking = on && p.needsRoll
     }
 
     /** The current caller re-rolls their own un-taken dice (once per 局), before calling. */
@@ -564,7 +573,8 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw). */
     fun botDelayMs(): Long = when {
-        mode == Mode.LIAR && phase == Phase.PLAYING -> if (allRolled) (1100..2000).random(rng).toLong() else (500..900).random(rng).toLong()
+        mode == Mode.LIAR && phase == Phase.PLAYING -> if (allRolled) (1100..2000).random(rng).toLong()
+            else if (order.any { it.isBot && it.shaking }) (900..1500).random(rng).toLong() else (300..700).random(rng).toLong()
         mode != Mode.OLDMAID || phase != Phase.PLAYING -> (700..1300).random(rng).toLong()
         aim == null -> (1500..2100).random(rng).toLong()      // let the last draw's reveal play out
         else -> (550..950).random(rng).toLong()
@@ -640,7 +650,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         for (p in players) {
             p.inRound = p.connected; p.delta = 0
             for (i in 0 until DICE) { p.dice[i] = 0; p.taken[i] = false }
-            p.needsRoll = p.connected
+            p.needsRoll = p.connected; p.shaking = false
         }
         val live = order
         if (live.isEmpty()) return
@@ -711,7 +721,9 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
      * believable bid (mostly faces it holds, sometimes a bluff).
      */
     private fun botLiar(): Boolean {
-        order.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
+        // bots shake their cup for a moment, then slam it down
+        order.firstOrNull { it.isBot && it.needsRoll && it.shaking }?.let { roll(it.id); return true }
+        order.firstOrNull { it.isBot && it.needsRoll }?.let { it.shaking = true; return true }
         if (!allRolled) return false
         val b = turnId?.let { player(it) } ?: return false
         if (!b.isBot) return false

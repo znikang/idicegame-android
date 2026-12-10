@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         vm = ViewModelProvider(this)[GameController::class.java]
-        shake = ShakeDetector(this) { vm.shakeRoll() }
+        shake = ShakeDetector(this, onMotion = { vm.motion(it) }) { vm.shakeRoll() }
         val prefs = getSharedPreferences("idice", Context.MODE_PRIVATE)
         this.prefs = prefs
         if (savedInstanceState == null) handleLink(intent)

@@ -8,7 +8,7 @@ import android.hardware.SensorManager
 import kotlin.math.sqrt
 
 /** Fires [onShake] on a physical shake (debounced). Register in onResume, unregister in onPause. */
-class ShakeDetector(context: Context, private val onShake: () -> Unit) : SensorEventListener {
+class ShakeDetector(context: Context, private val onMotion: (Float) -> Unit = {}, private val onShake: () -> Unit) : SensorEventListener {
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val accel: Sensor? = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private var last = 0L
@@ -19,6 +19,7 @@ class ShakeDetector(context: Context, private val onShake: () -> Unit) : SensorE
     override fun onSensorChanged(e: SensorEvent) {
         val g = SensorManager.GRAVITY_EARTH
         val gForce = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / g
+        onMotion(gForce)
         if (gForce > 2.3f) {
             val now = System.currentTimeMillis()
             if (now - last > 700) { last = now; onShake() }

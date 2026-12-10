@@ -17,6 +17,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.sp
 import com.znikang.idice.GameController
 import com.znikang.idice.SoundKit
@@ -87,9 +91,15 @@ fun PlayLiar(vm: GameController, st: StateView) {
     val me = st.me
     val gold = MaterialTheme.colorScheme.primary
     val view = LocalView.current
-    val myDiceKey = (me?.dice?.joinToString(",") ?: "") + "#${st.round}"
-    LaunchedEffect(myDiceKey) { if (me != null && !me.needsRoll && me.dice.any { it in 1..6 }) SoundKit.playRoll() }
     LaunchedEffect(st.bids.size) { if (st.bids.isNotEmpty()) SoundKit.playCard() }
+    // hear the others' cups rattling (quietly) and thudding down
+    val othersShaking = st.players.any { it.id != st.you && it.connected && it.inRound && it.shaking }
+    LaunchedEffect(othersShaking) {
+        while (othersShaking) { SoundKit.playShakeTick(0.35f); delay(130L + kotlin.random.Random.nextLong(90)) }
+    }
+    val othersRolled = st.players.filter { it.id != st.you }.sumOf { it.rolls }
+    var lastOthersRolled by remember { mutableIntStateOf(othersRolled) }
+    LaunchedEffect(othersRolled) { if (othersRolled > lastOthersRolled) SoundKit.playSlam(); lastOthersRolled = othersRolled }
     LaunchedEffect(st.amTurn, st.allRolled) { if (st.amTurn && st.allRolled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     // the bid picker (starts at the smallest legal raise each time it's your turn)
@@ -105,7 +115,7 @@ fun PlayLiar(vm: GameController, st: StateView) {
         Spacer(Modifier.height(10.dp))
         Text(
             when {
-                !st.allRolled -> if (me?.needsRoll == true) "搖手機或按「擲骰」" else "等其他人擲骰…"
+                !st.allRolled -> if (me?.needsRoll == true) "大家一起搖骰盅!" else "等其他人搖好…"
                 st.amTurn -> if (st.bid == null) "輪到你先喊" else "輪到你:喊更大,或「開」!"
                 else -> "等 ${st.nameOf(st.turnId)} 喊…"
             },
@@ -118,18 +128,10 @@ fun PlayLiar(vm: GameController, st: StateView) {
         if (st.spectating) {
             Text("本局觀戰中,下一局自動加入", color = gold, fontWeight = FontWeight.Bold)
         } else if (me != null) {
-            Text("我的骰子(只有你看得到)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Spacer(Modifier.height(6.dp))
-            FeltTray(spacing = 8.dp, vertical = 20.dp) {
-                me.dice.forEachIndexed { i, v ->
-                    val hit = st.bid != null && v in 1..6 && (v == st.bid!!.face || (!st.zhai && st.bid!!.face != 1 && v == 1))
-                    AnimatedDie(v, size = 48, selected = hit, delayMs = i * 70, haptic = true)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (me.needsRoll) {
-                Button({ vm.roll() }, Modifier.fillMaxWidth().height(56.dp)) { Text("🎲 擲骰(或搖手機)", fontSize = 18.sp) }
-            } else if (st.amTurn && st.allRolled) {
+            Text("我的骰盅", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            MyCup(vm, st)
+            Spacer(Modifier.height(10.dp))
+            if (st.amTurn && st.allRolled && !me.needsRoll) {
                 // count
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton({ if (count > 1) count-- }) { Text("−", fontSize = 20.sp) }
@@ -165,8 +167,9 @@ fun PlayLiar(vm: GameController, st: StateView) {
                 .padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text((if (p.bot) "🤖 " else if (p.host) "👑 " else "") + p.name + if (p.id == st.turnId) "・喊中" else "",
                     Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                if (p.needsRoll) Text("…擲骰中 ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 26, animateOnAppear = false, delayMs = i * 40, rollKey = p.rolls) }
+                Text(if (p.shaking) "搖骰中… " else if (p.needsRoll) "還沒搖 " else "蓋好了 ", fontSize = 12.sp,
+                    color = if (p.shaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                OtherCup(p.shaking, !p.needsRoll)
             }
         }
     }
@@ -240,4 +243,143 @@ fun RevealLiar(vm: GameController, st: StateView) {
         }
         if (done) Confetti()
     }
+}
+
+/** A 骰盅 (dice cup): wine-red lacquer with gold bands and a knob on top. */
+@Composable
+fun DiceCup(width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size(width, width * 0.78f)) {
+        val w = size.width; val h = size.height
+        val knobH = h * 0.16f
+        val top = knobH * 0.75f
+        val body = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.2f, top); lineTo(w * 0.8f, top)
+            cubicTo(w * 0.86f, h * 0.45f, w * 0.96f, h * 0.8f, w * 0.98f, h)
+            lineTo(w * 0.02f, h)
+            cubicTo(w * 0.04f, h * 0.8f, w * 0.14f, h * 0.45f, w * 0.2f, top)
+            close()
+        }
+        drawPath(body, androidx.compose.ui.graphics.Brush.horizontalGradient(
+            listOf(Color(0xFF3E0A12), Color(0xFF8E1B2C), Color(0xFFB8384A), Color(0xFF7A1424), Color(0xFF34080F))))
+        // gold bands
+        val gold = Color(0xFFE2B24C)
+        for (y in listOf(0.34f, 0.84f)) {
+            val yy = top + (h - top) * y
+            val inset = w * (0.2f - 0.18f * y)
+            drawLine(gold, androidx.compose.ui.geometry.Offset(inset, yy), androidx.compose.ui.geometry.Offset(w - inset, yy), strokeWidth = h * 0.035f)
+        }
+        // rim at the bottom
+        drawRect(Color(0xFF2A060C), androidx.compose.ui.geometry.Offset(0f, h * 0.95f), androidx.compose.ui.geometry.Size(w, h * 0.05f))
+        // knob
+        drawOval(gold, androidx.compose.ui.geometry.Offset(w * 0.4f, 0f), androidx.compose.ui.geometry.Size(w * 0.2f, knobH * 1.1f))
+        drawOval(Color(0xFFFFE6A3), androidx.compose.ui.geometry.Offset(w * 0.44f, knobH * 0.15f), androidx.compose.ui.geometry.Size(w * 0.07f, knobH * 0.35f))
+        // highlight
+        drawLine(Color.White.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(w * 0.36f, top + h * 0.06f),
+            androidx.compose.ui.geometry.Offset(w * 0.3f, h * 0.88f), strokeWidth = w * 0.035f)
+    }
+}
+
+/** Wobble amount while shaking: an angle and a sideways jitter that keep changing. */
+@Composable
+fun rememberWobble(on: Boolean): Pair<Float, Float> {
+    var angle by remember { mutableStateOf(0f) }
+    var dx by remember { mutableStateOf(0f) }
+    LaunchedEffect(on) {
+        if (!on) { angle = 0f; dx = 0f; return@LaunchedEffect }
+        var k = 0
+        while (true) {
+            k++
+            angle = (if (k % 2 == 0) 1 else -1) * (7f + kotlin.random.Random.nextFloat() * 9f)
+            dx = (kotlin.random.Random.nextFloat() * 2 - 1) * 10f
+            delay(70L + kotlin.random.Random.nextLong(40))
+        }
+    }
+    val a by androidx.compose.animation.core.animateFloatAsState(angle, androidx.compose.animation.core.tween(60), label = "wob")
+    val x by androidx.compose.animation.core.animateFloatAsState(dx, androidx.compose.animation.core.tween(60), label = "wobx")
+    return a to x
+}
+
+/**
+ * Your cup over your dice. Shake the phone (or hold the button) and it rattles; stop and it slams down.
+ * Tap the cup to lift it and peek, tap again to cover.
+ */
+@Composable
+fun MyCup(vm: GameController, st: StateView) {
+    val me = st.me ?: return
+    val view = LocalView.current
+    val shaking = vm.cupShaking
+    var lifted by remember(st.round) { mutableStateOf(false) }
+    val (ang, jit) = rememberWobble(shaking)
+    // rattle + haptic ticks while shaking
+    LaunchedEffect(shaking) {
+        while (shaking) {
+            SoundKit.playShakeTick()
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            delay(95L + kotlin.random.Random.nextLong(70))
+        }
+    }
+    // slam: thud + heavy buzz + squash, then peek automatically once
+    val squash = remember { androidx.compose.animation.core.Animatable(1f) }
+    val drop = remember { androidx.compose.animation.core.Animatable(0f) }
+    var seenSlams by remember { mutableIntStateOf(vm.cupSlams) }
+    LaunchedEffect(vm.cupSlams) {
+        if (vm.cupSlams == seenSlams) return@LaunchedEffect
+        seenSlams = vm.cupSlams
+        drop.snapTo(-40f)
+        drop.animateTo(0f, tween(110))
+        SoundKit.playSlam()
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        squash.snapTo(0.86f)
+        squash.animateTo(1f, spring(0.35f, 500f))
+        delay(500)
+        lifted = true
+    }
+    val liftY by androidx.compose.animation.core.animateDpAsState(if (lifted && !me.needsRoll) (-112).dp else 0.dp,
+        spring(0.6f, 300f), label = "lift")
+    Box(Modifier.fillMaxWidth().height(205.dp), contentAlignment = Alignment.BottomCenter) {
+        FeltTray(spacing = 8.dp, vertical = 20.dp) {
+            me.dice.forEachIndexed { i, v ->
+                val b = st.bid
+                val hit = b != null && v in 1..6 && (v == b.face || (!st.zhai && b.face != 1 && v == 1))
+                AnimatedDie(v, size = 38, selected = hit, animateOnAppear = false, delayMs = i * 50)
+            }
+        }
+        DiceCup(250.dp, Modifier
+            .offset(x = jit.dp, y = liftY + drop.value.dp)
+            .graphicsLayer { rotationZ = ang; scaleY = squash.value; scaleX = 2f - squash.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
+            .clickable(enabled = !me.needsRoll, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                lifted = !lifted
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            })
+    }
+    Spacer(Modifier.height(6.dp))
+    if (me.needsRoll) {
+        val holdSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val pressed by holdSrc.collectIsPressedAsState()
+        var wasPressed by remember { mutableStateOf(false) }
+        LaunchedEffect(pressed) {
+            if (pressed) { wasPressed = true; vm.cupHold(true) } else if (wasPressed) { wasPressed = false; vm.cupHold(false) }
+        }
+        Text(if (shaking) "🫨 搖搖搖…停下來就蓋下去!" else "搖手機搖骰盅!(或按住下面的按鈕)",
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Button({}, Modifier.fillMaxWidth().height(56.dp), interactionSource = holdSrc) {
+            Text(if (pressed) "放開就蓋下!" else "✊ 按住搖骰", fontSize = 18.sp)
+        }
+    } else {
+        Text(if (lifted) "點骰盅蓋回去" else "點骰盅偷看你的骰子 👀", fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** Someone else's cup, small: wobbles while they shake. */
+@Composable
+fun OtherCup(shaking: Boolean, rolled: Boolean) {
+    val (ang, jit) = rememberWobble(shaking)
+    DiceCup(44.dp, Modifier.offset(x = (jit / 3).dp).graphicsLayer {
+        rotationZ = ang; alpha = if (rolled || shaking) 1f else 0.45f
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+    })
 }

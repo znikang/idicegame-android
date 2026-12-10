@@ -16,6 +16,43 @@ object SoundKit {
 
     private val snap: ShortArray by lazy { makeSnap() }
 
+    private val ticks: List<ShortArray> by lazy { List(4) { makeTick() } }
+    private val slam: ShortArray by lazy { makeSlam() }
+
+    /** One rattle of dice against the inside of the cup (call repeatedly while shaking). */
+    fun playShakeTick(volume: Float = 1f) = play(ticks[Random.nextInt(ticks.size)], volume)
+
+    /** The cup slammed down on the table. */
+    fun playSlam() = play(slam)
+
+    private fun makeTick(): ShortArray {
+        // 2–4 tiny clicks (dice hitting the cup wall) inside ~90 ms
+        val total = (SR * 0.09).toInt()
+        val buf = FloatArray(total)
+        repeat(Random.nextInt(2, 5)) {
+            val s0 = Random.nextInt(0, total - 600)
+            val f = Random.nextDouble(1800.0, 3600.0)
+            val amp = Random.nextDouble(0.35, 0.8)
+            for (i in 0 until 600) {
+                val t = i.toDouble() / SR
+                buf[s0 + i] += (amp * Math.exp(-t * 260) * (Math.sin(2 * Math.PI * f * t) * 0.6 + (Random.nextDouble() * 2 - 1) * 0.4)).toFloat()
+            }
+        }
+        return ShortArray(total) { (buf[it] * 0.8f * 32767f).toInt().coerceIn(-32767, 32767).toShort() }
+    }
+
+    private fun makeSlam(): ShortArray {
+        // a low wooden thud plus the dice settling
+        val total = (SR * 0.45).toInt()
+        return ShortArray(total) { i ->
+            val t = i.toDouble() / SR
+            val thud = Math.sin(2 * Math.PI * (95 - 40 * t) * t) * Math.exp(-t * 14) * 0.9
+            val knock = (Random.nextDouble() * 2 - 1) * Math.exp(-t * 90) * 0.5
+            val settle = if (t in 0.06..0.2) (Random.nextDouble() * 2 - 1) * 0.15 * Math.exp(-(t - 0.06) * 30) else 0.0
+            ((thud + knock + settle) * 0.9 * 32767).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
     /** A card slapped on the table. */
     fun playCard() = play(snap)
 
@@ -57,7 +94,7 @@ object SoundKit {
         return ShortArray(total) { (buf[it] * scale * 32767f).toInt().coerceIn(-32767, 32767).toShort() }
     }
 
-    private fun play(pcm: ShortArray) {
+    private fun play(pcm: ShortArray, volume: Float = 1f) {
         runCatching {
             val bytes = pcm.size * 2
             val track = AudioTrack(
@@ -71,6 +108,7 @@ object SoundKit {
                 bytes, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE
             )
             track.write(pcm, 0, pcm.size)
+            if (volume < 1f) track.setVolume(volume)
             track.setNotificationMarkerPosition(pcm.size)
             track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
                 override fun onMarkerReached(t: AudioTrack?) { runCatching { t?.stop(); t?.release() } }
