@@ -245,38 +245,91 @@ fun RevealLiar(vm: GameController, st: StateView) {
     }
 }
 
-/** A 骰盅 (dice cup): wine-red lacquer with gold bands and a knob on top. */
+/** A 骰盅 (dice cup): black lacquer with gold bands, a domed lid and a gold knob, lit from the upper left. */
 @Composable
 fun DiceCup(width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier.size(width, width * 0.78f)) {
-        val w = size.width; val h = size.height
-        val knobH = h * 0.16f
-        val top = knobH * 0.75f
-        val body = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.2f, top); lineTo(w * 0.8f, top)
-            cubicTo(w * 0.86f, h * 0.45f, w * 0.96f, h * 0.8f, w * 0.98f, h)
-            lineTo(w * 0.02f, h)
-            cubicTo(w * 0.04f, h * 0.8f, w * 0.14f, h * 0.45f, w * 0.2f, top)
+    androidx.compose.foundation.Canvas(modifier.size(width, width * 0.92f)) { drawDiceCup(size.width) }
+}
+
+private val CUP_BODY = arrayOf(
+    0f to Color(0xFF29292F), 0.04f to Color(0xFF0D0D0F), 0.16f to Color(0xFF1A1A1F), 0.27f to Color(0xFF5C5C66),
+    0.30f to Color(0xFFC7C7D1), 0.33f to Color(0xFF52525C), 0.45f to Color(0xFF1F1F24), 0.70f to Color(0xFF0A0A0D),
+    0.90f to Color(0xFF121214), 0.97f to Color(0xFF33333B), 1f to Color(0xFF0F0F12),
+)
+private val CUP_GOLD = arrayOf(
+    0f to Color(0xFF664210), 0.12f to Color(0xFF9E7024), 0.27f to Color(0xFFFADB85), 0.31f to Color(0xFFFFF7D1),
+    0.36f to Color(0xFFE6B347), 0.6f to Color(0xFFA87521), 0.88f to Color(0xFF754D12), 0.96f to Color(0xFFBF8F38), 1f to Color(0xFF59380D),
+)
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDiceCup(W: Float) {
+    fun rect(cx: Float, cy: Float, rx: Float, ry: Float) = androidx.compose.ui.geometry.Rect(cx - rx, cy - ry, cx + rx, cy + ry)
+    val oy = -0.13f * W
+    val rt = 0.37f * W; val rb = 0.47f * W
+    val et = 0.115f * W; val eb = 0.14f * W
+    val cx = W / 2
+    val yt = oy + et * 2.6f + W * 0.05f
+    val yb = oy + W * 0.82f + et * 1.6f - eb
+    // cast shadow + contact shadow
+    withTransform({ scale(1f, 0.32f, androidx.compose.ui.geometry.Offset(cx + W * 0.06f, yb + eb * 0.15f)) }) {
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
+            0.45f to Color.Black.copy(alpha = 0.6f), 1f to Color.Transparent,
+            center = androidx.compose.ui.geometry.Offset(cx + W * 0.06f, yb + eb * 0.15f), radius = rb * 1.35f),
+            rb * 1.35f, androidx.compose.ui.geometry.Offset(cx + W * 0.06f, yb + eb * 0.15f))
+    }
+    drawOval(Color.Black.copy(alpha = 0.55f), rect(cx, yb, rb * 1.02f, eb * 1.05f).topLeft, rect(cx, yb, rb * 1.02f, eb * 1.05f).size)
+    // a horizontal slice of the tapered body between fractions f0..f1 (front-facing)
+    fun section(f0: Float, f1: Float, stops: Array<Pair<Float, Color>>) {
+        val y0 = yt + (yb - yt) * f0; val y1 = yt + (yb - yt) * f1
+        val r0 = rt + (rb - rt) * f0; val r1 = rt + (rb - rt) * f1
+        val e0 = et + (eb - et) * f0; val e1 = et + (eb - et) * f1
+        val path = androidx.compose.ui.graphics.Path().apply {
+            arcTo(rect(cx, y0, r0, e0), 0f, 180f, true)
+            lineTo(cx - r1, y1)
+            arcTo(rect(cx, y1, r1, e1), 180f, -180f, false)
             close()
         }
-        drawPath(body, androidx.compose.ui.graphics.Brush.horizontalGradient(
-            listOf(Color(0xFF3E0A12), Color(0xFF8E1B2C), Color(0xFFB8384A), Color(0xFF7A1424), Color(0xFF34080F))))
-        // gold bands
-        val gold = Color(0xFFE2B24C)
-        for (y in listOf(0.34f, 0.84f)) {
-            val yy = top + (h - top) * y
-            val inset = w * (0.2f - 0.18f * y)
-            drawLine(gold, androidx.compose.ui.geometry.Offset(inset, yy), androidx.compose.ui.geometry.Offset(w - inset, yy), strokeWidth = h * 0.035f)
+        drawPath(path, androidx.compose.ui.graphics.Brush.horizontalGradient(*stops, startX = cx - r1, endX = cx + r1))
+        if (stops === CUP_GOLD) {
+            drawArc(Color(0xE6FFF2BF), 0f, 180f, false, rect(cx, y0, r0, e0).topLeft, rect(cx, y0, r0, e0).size,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(W * 0.006f))
+            drawArc(Color(0xCC331F05), 0f, 180f, false, rect(cx, y1, r1, e1).topLeft, rect(cx, y1, r1, e1).size,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(W * 0.008f))
         }
-        // rim at the bottom
-        drawRect(Color(0xFF2A060C), androidx.compose.ui.geometry.Offset(0f, h * 0.95f), androidx.compose.ui.geometry.Size(w, h * 0.05f))
-        // knob
-        drawOval(gold, androidx.compose.ui.geometry.Offset(w * 0.4f, 0f), androidx.compose.ui.geometry.Size(w * 0.2f, knobH * 1.1f))
-        drawOval(Color(0xFFFFE6A3), androidx.compose.ui.geometry.Offset(w * 0.44f, knobH * 0.15f), androidx.compose.ui.geometry.Size(w * 0.07f, knobH * 0.35f))
-        // highlight
-        drawLine(Color.White.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(w * 0.36f, top + h * 0.06f),
-            androidx.compose.ui.geometry.Offset(w * 0.3f, h * 0.88f), strokeWidth = w * 0.035f)
     }
+    section(0f, 1f, CUP_BODY)
+    section(0f, 0.09f, CUP_GOLD)
+    section(0.86f, 0.97f, CUP_GOLD)
+    // embossed gold die face on the front
+    val ey = yt + (yb - yt) * 0.53f; val er = W * 0.1f; val ex = cx - W * 0.03f
+    drawCircle(Color.Black.copy(alpha = 0.5f), er, androidx.compose.ui.geometry.Offset(ex + W * 0.004f, ey + W * 0.006f),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(W * 0.016f))
+    drawCircle(androidx.compose.ui.graphics.Brush.horizontalGradient(*CUP_GOLD, startX = ex - er, endX = ex + er), er,
+        androidx.compose.ui.geometry.Offset(ex, ey), style = androidx.compose.ui.graphics.drawscope.Stroke(W * 0.014f))
+    for ((dx, dy) in listOf(-1 to -1, 1 to 1, 0 to 0, 1 to -1, -1 to 1)) {
+        val p = androidx.compose.ui.geometry.Offset(ex + dx * er * 0.42f, ey + dy * er * 0.42f)
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0f to Color(0xFFFFF2BF), 1f to Color(0xFF996B1F),
+            center = p - androidx.compose.ui.geometry.Offset(er * 0.04f, er * 0.04f), radius = er * 0.15f), er * 0.15f, p)
+    }
+    // gold lip, then the domed lid
+    drawOval(androidx.compose.ui.graphics.Brush.horizontalGradient(*CUP_GOLD, startX = cx - rt, endX = cx + rt),
+        rect(cx, yt, rt, et).topLeft, rect(cx, yt, rt, et).size)
+    val dr = rt * 0.9f; val de = et * 0.82f; val dh = et * 1.15f
+    val dome = androidx.compose.ui.graphics.Path().apply {
+        arcTo(rect(cx, yt, dr, de), 0f, 180f, true)
+        arcTo(rect(cx, yt, dr, de + dh), 180f, 180f, false)
+        close()
+    }
+    drawPath(dome, androidx.compose.ui.graphics.Brush.radialGradient(
+        0f to Color(0xFFD9D9E6), 0.12f to Color(0xFF61616B), 0.45f to Color(0xFF1F1F24), 1f to Color(0xFF08080A),
+        center = androidx.compose.ui.geometry.Offset(cx - dr * 0.35f, yt - dh * 0.75f), radius = dr * 1.05f))
+    // knob
+    val kx = cx; val ky = yt - dh * 0.95f; val kr = rt * 0.17f
+    drawOval(Color.Black.copy(alpha = 0.45f), rect(kx + W * 0.01f, ky + kr * 0.55f, kr * 1.05f, kr * 0.45f).topLeft,
+        rect(kx + W * 0.01f, ky + kr * 0.55f, kr * 1.05f, kr * 0.45f).size)
+    drawOval(androidx.compose.ui.graphics.Brush.radialGradient(
+        0f to Color(0xFFFFF7D1), 0.35f to Color(0xFFF2C254), 1f to Color(0xFF734A0F),
+        center = androidx.compose.ui.geometry.Offset(kx - kr * 0.4f, ky - kr * 0.4f), radius = kr * 1.1f),
+        rect(kx, ky, kr, kr * 0.8f).topLeft, rect(kx, ky, kr, kr * 0.8f).size)
 }
 
 /** Wobble amount while shaking: an angle and a sideways jitter that keep changing. */
@@ -334,9 +387,9 @@ fun MyCup(vm: GameController, st: StateView) {
         delay(500)
         lifted = true
     }
-    val liftY by androidx.compose.animation.core.animateDpAsState(if (lifted && !me.needsRoll) (-112).dp else 0.dp,
+    val liftY by androidx.compose.animation.core.animateDpAsState(if (lifted && !me.needsRoll) (-125).dp else 0.dp,
         spring(0.6f, 300f), label = "lift")
-    Box(Modifier.fillMaxWidth().height(205.dp), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.BottomCenter) {
         FeltTray(spacing = 8.dp, vertical = 20.dp) {
             me.dice.forEachIndexed { i, v ->
                 val b = st.bid
@@ -346,7 +399,7 @@ fun MyCup(vm: GameController, st: StateView) {
         }
         DiceCup(250.dp, Modifier
             .offset(x = jit.dp, y = liftY + drop.value.dp)
-            .graphicsLayer { rotationZ = ang; scaleY = squash.value; scaleX = 2f - squash.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
+            .graphicsLayer { rotationZ = ang; rotationX = ang * 0.9f; rotationY = jit * 1.2f; cameraDistance = 10f * density; scaleY = squash.value; scaleX = 2f - squash.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.9f) }
             .clickable(enabled = !me.needsRoll, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
                 lifted = !lifted
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -378,8 +431,8 @@ fun MyCup(vm: GameController, st: StateView) {
 @Composable
 fun OtherCup(shaking: Boolean, rolled: Boolean) {
     val (ang, jit) = rememberWobble(shaking)
-    DiceCup(44.dp, Modifier.offset(x = (jit / 3).dp).graphicsLayer {
-        rotationZ = ang; alpha = if (rolled || shaking) 1f else 0.45f
+    DiceCup(48.dp, Modifier.offset(x = (jit / 3).dp).graphicsLayer {
+        rotationZ = ang; rotationX = ang * 0.9f; cameraDistance = 10f * density; alpha = if (rolled || shaking) 1f else 0.45f
         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
     })
 }
