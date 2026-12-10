@@ -194,7 +194,7 @@ private fun Play(vm: GameController, st: StateView) {
                 }
                 Spacer(Modifier.height(6.dp))
                 FeltTray(rim = 4.dp, spacing = 6.dp, vertical = 12.dp) {
-                    p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 34, taken = p.taken.getOrElse(i) { false }, animateOnAppear = false, delayMs = i * 40) }
+                    p.dice.forEachIndexed { i, v -> AnimatedDie(v, size = 34, taken = p.taken.getOrElse(i) { false }, animateOnAppear = false, delayMs = i * 40, rollKey = p.rolls) }
                 }
             }
         }

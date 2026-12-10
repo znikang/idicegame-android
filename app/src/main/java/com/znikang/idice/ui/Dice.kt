@@ -134,7 +134,9 @@ private val RED = Color(0xFFD32F2F)
 
 class DieStyle(val face: Color, val pip: Color, val redOne: Boolean, val outline: Color?, val blank: Boolean, val alpha: Float)
 
-private fun styleFor(value: Int, selected: Boolean, taken: Boolean, accent: Color) = DieStyle(
+private fun styleFor(value: Int, selected: Boolean, taken: Boolean, accent: Color) = if (value == -1) DieStyle(
+    face = Color(0xFF6B1A28), pip = Color.Transparent, redOne = false, outline = null, blank = true, alpha = 1f,
+) else DieStyle(
     face = when { selected -> lerp(Color.White, accent, 0.22f); taken -> Color(0xFFD9D9D9); else -> Color.White },
     pip = when { taken -> Color(0xFF8C8C8C); selected -> Color(0xFF7A5510); else -> Color(0xFF1C2333) },
     redOne = !taken && !selected,
@@ -240,6 +242,7 @@ fun AnimatedDie(
     animateOnAppear: Boolean = true,
     delayMs: Int = 0,
     haptic: Boolean = false,
+    rollKey: Int = 0,
     onClick: () -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -251,9 +254,9 @@ fun AnimatedDie(
     val feedback = LocalHapticFeedback.current
     val src = remember { MutableInteractionSource() }
 
-    LaunchedEffect(value) {
+    LaunchedEffect(value, rollKey) {
         val target = restQuat(value)
-        val skip = taken || value !in 1..6 || (first && !animateOnAppear)
+        val skip = taken || (value !in 1..6 && value != -1) || (first && !animateOnAppear)
         first = false
         if (skip) {
             keys = listOf(target); prog.snapTo(1f); lift.snapTo(0f); squash.snapTo(1f)

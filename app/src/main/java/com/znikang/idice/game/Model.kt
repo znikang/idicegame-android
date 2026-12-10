@@ -16,7 +16,9 @@ class Player(
     var steppedThisCall: Boolean = false,
     var usedRegret: Boolean = false,
     var needsRoll: Boolean = false,
-    var inRound: Boolean = false,     // playing this 局 (false = joined mid-game, watching)   // must roll (button / shake) before play continues
+    var inRound: Boolean = false,
+    var rolls: Int = 0,                // bumps on every roll/re-roll (others animate a hidden roll)
+    var stepPicks: List<Int> = emptyList(),   // taken this step, hidden from others until the step ends     // playing this 局 (false = joined mid-game, watching)   // must roll (button / shake) before play continues
     var wins: Int = 0,
     var connected: Boolean = true,
     var isHost: Boolean = false,
@@ -111,6 +113,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
             p.dice = IntArray(DICE)          // 0 = not rolled yet; each player rolls their own
             p.taken = BooleanArray(DICE)
             p.steppedThisCall = false
+            p.stepPicks = emptyList()
             p.usedRegret = false
             p.needsRoll = true
             p.inRound = p.connected
@@ -124,6 +127,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (!p.needsRoll) return
         for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
         p.needsRoll = false
+        p.rolls++
     }
 
     /** The current caller re-rolls their own un-taken dice (once per 局), before calling. */
@@ -133,6 +137,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (p.usedRegret) return
         for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
         p.usedRegret = true
+        p.rolls++
     }
 
     /** The current caller declares how many dice everyone takes out this step. */
@@ -140,7 +145,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase != Phase.ROLLING || pendingCall != null || id != callerId || !allRolled) return
         if (k < 1 || k > remaining) return
         pendingCall = k
-        for (p in players) p.steppedThisCall = false
+        for (p in players) { p.steppedThisCall = false; p.stepPicks = emptyList() }
     }
 
     /** A player commits exactly [pendingCall] of their un-taken dice. */
@@ -153,6 +158,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (picks.size != k) return
         for (i in picks) p.taken[i] = true
         p.steppedThisCall = true
+        p.stepPicks = picks
         checkStepDone()
     }
 
@@ -162,6 +168,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (live.isEmpty() || !live.all { it.steppedThisCall }) return
         remaining -= k
         pendingCall = null
+        for (p in players) p.stepPicks = emptyList()   // this step's picks are revealed now
         if (remaining <= 0) { reveal(); return }
         // un-taken dice go blank; everyone rolls their own again before the next call
         for (p in players) { for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = 0; p.needsRoll = true }

@@ -30,8 +30,13 @@ fun Game.toJson(you: String): String {
         val j = JSONObject()
         j.put("id", p.id); j.put("name", p.name); j.put("wins", p.wins)
         j.put("connected", p.connected); j.put("host", p.isHost)
-        j.put("dice", JSONArray(p.dice.toList()))
-        j.put("taken", JSONArray(p.taken.map { if (it) 1 else 0 }))
+        // Hidden information: you see your own dice; others' dice show only once taken out
+        // (and only after the whole step is done). -1 = rolled but covered, 0 = not rolled yet.
+        val all = phase == Phase.REVEAL || phase == Phase.OVER || p.id == you
+        val open = BooleanArray(DICE) { i -> all || (p.taken[i] && !(pendingCall != null && i in p.stepPicks)) }
+        j.put("dice", JSONArray(List(DICE) { i -> if (open[i]) p.dice[i] else if (p.dice[i] == 0) 0 else -1 }))
+        j.put("taken", JSONArray(List(DICE) { i -> if (p.taken[i] && open[i]) 1 else 0 }))
+        j.put("rolls", p.rolls)
         j.put("stepped", p.steppedThisCall); j.put("usedRegret", p.usedRegret); j.put("needsRoll", p.needsRoll); j.put("inRound", p.inRound)
         if (phase == Phase.REVEAL || phase == Phase.OVER) {
             val h = Poker.eval(p.dice)
@@ -45,7 +50,7 @@ fun Game.toJson(you: String): String {
 
 data class PlayerView(
     val id: String, val name: String, val wins: Int, val connected: Boolean, val host: Boolean,
-    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean,
+    val dice: List<Int>, val taken: List<Boolean>, val stepped: Boolean, val usedRegret: Boolean, val needsRoll: Boolean, val inRound: Boolean, val rolls: Int,
     val hand: String?, val rank: Int,
 ) {
     val takenCount get() = taken.count { it }
@@ -80,7 +85,7 @@ fun parseState(line: String): StateView? {
             PlayerView(
                 j.getString("id"), j.getString("name"), j.optInt("wins"),
                 j.optBoolean("connected", true), j.optBoolean("host"),
-                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"), j.optBoolean("inRound", true),
+                dice, taken, j.optBoolean("stepped"), j.optBoolean("usedRegret"), j.optBoolean("needsRoll"), j.optBoolean("inRound", true), j.optInt("rolls"),
                 j.optString("hand").ifEmpty { null }, j.optInt("rank", -1),
             )
         )
