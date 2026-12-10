@@ -5,6 +5,7 @@ import kotlin.random.Random
 // 骰子「拿出」玩法 — pure logic, ported 1:1 with the iOS Swift engine so the two interoperate.
 
 const val DICE = 5
+const val MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum class Phase { LOBBY, ROLLING, REVEAL, OVER }
 
@@ -144,7 +145,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     /** The current caller declares how many dice everyone takes out this step. */
     fun call(id: String, k: Int) {
         if (phase != Phase.ROLLING || pendingCall != null || id != callerId || !allRolled) return
-        if (k < 1 || k > remaining) return
+        if (k < 1 || k > minOf(MAX_TAKE, remaining)) return
         pendingCall = k
         for (p in players) { p.steppedThisCall = false; p.stepPicks = emptyList() }
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import com.znikang.idice.GameController
 import com.znikang.idice.Role
 import com.znikang.idice.SoundKit
+import com.znikang.idice.game.MAX_TAKE
 import com.znikang.idice.game.Phase
 import com.znikang.idice.net.PlayerView
 import com.znikang.idice.net.Room
@@ -174,10 +175,10 @@ private fun Play(vm: GameController, st: StateView) {
                         }
                         Spacer(Modifier.height(10.dp))
                     }
-                    Text("喊要大家拿出幾顆:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("喊要大家拿出幾顆(每次最多 $MAX_TAKE 顆):", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (1..st.remaining).forEach { n -> Button({ vm.call(n) }) { Text("$n 顆") } }
+                        (1..minOf(MAX_TAKE, st.remaining)).forEach { n -> Button({ vm.call(n) }) { Text("$n 顆") } }
                     }
                 }
             } else if (me.stepped) {
