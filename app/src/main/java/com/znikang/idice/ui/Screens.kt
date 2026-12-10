@@ -109,8 +109,10 @@ private fun Lobby(vm: GameController, st: StateView) {
                 listOf(1, 3, 5, 10).forEach { n -> FilterChip(st.rounds == n, { vm.setRounds(n) }, { Text("$n 局") }) }
             }
             Spacer(Modifier.height(16.dp))
-            Button({ vm.startGame() }, Modifier.fillMaxWidth().height(56.dp),
-                enabled = st.players.count { it.connected } >= 1) { Text("開始遊戲", fontSize = 18.sp) }
+            val enough = st.players.count { it.connected } >= 2
+            if (!enough) Text("至少要 2 位玩家才能開始,等其他人加入…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Button({ vm.startGame() }, Modifier.fillMaxWidth().height(56.dp), enabled = enough) { Text("開始遊戲", fontSize = 18.sp) }
         } else Text("等房主開始…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -137,7 +139,9 @@ private fun Play(vm: GameController, st: StateView) {
         } else Text("${st.callerName} 喊拿出 ${st.pendingCall} 顆", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Spacer(Modifier.height(14.dp))
 
-        if (me != null) {
+        if (st.spectating) {
+            Text("本局觀戰中,下一局自動加入", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        } else if (me != null) {
             val k = st.pendingCall ?: 0
             FeltTray(spacing = 8.dp, vertical = 24.dp) {
                 me.dice.forEachIndexed { i, v ->
@@ -178,7 +182,7 @@ private fun Play(vm: GameController, st: StateView) {
         Spacer(Modifier.height(10.dp))
         Text("其他玩家", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        st.players.filter { it.connected && it.id != st.you }.forEach { p ->
+        st.players.filter { it.connected && it.inRound && it.id != st.you }.forEach { p ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text((if (p.host) "👑 " else "") + p.name + (if (p.id == st.callerId) "・喊" else ""),
@@ -199,7 +203,7 @@ private fun Play(vm: GameController, st: StateView) {
 
 @Composable
 private fun Reveal(vm: GameController, st: StateView) {
-    val ranked = st.players.filter { it.connected }.sortedByDescending { it.rank * 1_000_000 + it.dice.sum() }
+    val ranked = st.players.filter { it.connected && it.inRound }.sortedByDescending { it.rank * 1_000_000 + it.dice.sum() }
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
         Header(st, vm)
         Spacer(Modifier.height(12.dp))

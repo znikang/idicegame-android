@@ -15,7 +15,8 @@ class Player(
     var taken: BooleanArray = BooleanArray(DICE),
     var steppedThisCall: Boolean = false,
     var usedRegret: Boolean = false,
-    var needsRoll: Boolean = false,   // must roll (button / shake) before play continues
+    var needsRoll: Boolean = false,
+    var inRound: Boolean = false,     // playing this 局 (false = joined mid-game, watching)   // must roll (button / shake) before play continues
     var wins: Int = 0,
     var connected: Boolean = true,
     var isHost: Boolean = false,
@@ -75,7 +76,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     fun player(id: String) = players.firstOrNull { it.id == id }
     val hostId get() = players.first { it.isHost }.id
-    private val order get() = players.filter { it.connected }
+    private val order get() = players.filter { it.connected && (phase == Phase.LOBBY || it.inRound) }
     val allRolled get() = order.all { !it.needsRoll }
     val callerId: String? get() = order.let { if (it.isEmpty()) null else it[callerIndex % it.size].id }
 
@@ -97,7 +98,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     fun configureRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
 
     fun start() {
-        if (phase != Phase.LOBBY || order.isEmpty()) return
+        if (phase != Phase.LOBBY || players.count { it.connected } < 2) return
         round = 1
         beginRound()
     }
@@ -112,6 +113,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
             p.steppedThisCall = false
             p.usedRegret = false
             p.needsRoll = true
+            p.inRound = p.connected
         }
     }
 
@@ -201,7 +203,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         round = 0; winnerId = null; championId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
         for (p in players) {
-            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false
+            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
         }
     }
 }
