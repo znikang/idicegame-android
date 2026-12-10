@@ -1,0 +1,101 @@
+package com.znikang.idice.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.znikang.idice.game.MAX_TAKE
+
+/** 牌型範例：名稱、骰子、補充 */
+private val HANDS = listOf(
+    Triple("五條", listOf(6, 6, 6, 6, 6), "五顆一樣"),
+    Triple("四條", listOf(5, 5, 5, 5, 2), "四顆一樣"),
+    Triple("葫蘆", listOf(4, 4, 4, 2, 2), "三條＋一對"),
+    Triple("順子", listOf(2, 3, 4, 5, 6), "1-5 或 2-6，2-6 比較大"),
+    Triple("三條", listOf(3, 3, 3, 6, 1), "三顆一樣"),
+    Triple("兩對", listOf(6, 6, 2, 2, 5), "兩組一對"),
+    Triple("一對", listOf(4, 4, 1, 3, 6), "兩顆一樣"),
+    Triple("散牌", listOf(6, 5, 3, 2, 1), "什麼都沒有，比最大的點數"),
+)
+
+@Composable
+fun Rules(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
+        TextButton(onBack) { Text("← 返回") }
+        Text("玩法說明", fontSize = 28.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(4.dp))
+        Text("目標：用最後拿出的 5 顆骰子湊出最大的撲克牌型。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Section("開始前") {
+            Bullet("大家連同一個 Wi-Fi。一人按「開房間」當房主，其他人按「找房間加入」。")
+            Bullet("至少 2 個人才能開始，房主決定幾局分勝負。")
+        }
+        Section("一局怎麼玩") {
+            Bullet("1. 每個人按「擲骰」或搖手機，擲自己的 5 顆骰子。")
+            Bullet("2. 別人的骰子是蓋住的（深紅色），看不到點數；他擲的時候你會看到骰子在翻滾。")
+            Bullet("3. 大家都擲完後，輪到的人「喊」這一步大家要拿出幾顆，每次最多 $MAX_TAKE 顆。")
+            Bullet("4. 每個人從自己還沒拿出的骰子裡，挑同樣數量拿出來。拿出的骰子就固定了，是最後比牌用的。")
+            Bullet("5. 所有人都拿出後，這一步拿出的骰子才一起翻開給大家看。")
+            Bullet("6. 沒拿出的骰子要重新擲，然後換下一個人喊。重複到 5 顆全部拿出。")
+        }
+        Section("誰來喊") {
+            Bullet("每一步換下一個人喊。")
+            Bullet("每一局第一個喊的人也會輪流換。")
+        }
+        Section("重擲（整局限一次）") {
+            Bullet("輪到你喊、大家都擲完之後，如果骰得不好，可以搖手機或按按鈕，重擲自己還沒拿出的骰子。")
+            Bullet("每局只能用一次，用完就不能再用。")
+        }
+        Section("牌型大小（由大到小）") {
+            HANDS.forEach { (name, dice, note) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.width(48.dp), fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { dice.forEach { Die(it, size = 30) } }
+                }
+                Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 48.dp, bottom = 4.dp))
+            }
+            Bullet("牌型一樣時比點數：先比組成牌型的那幾顆，例如三條 6 大過三條 5；再比剩下的。")
+            Bullet("完全一樣就是平手，這局沒有人贏。")
+        }
+        Section("勝負") {
+            Bullet("每局牌型最大的人贏一局，所有局打完後，贏最多局的人獲勝。")
+        }
+        Section("中途加入") {
+            Bullet("遊戲進行中才加入的人會先觀戰，下一局自動加入。")
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Spacer(Modifier.height(20.dp))
+    Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(6.dp))
+    Column(content = content)
+}
+
+@Composable
+private fun Bullet(text: String) {
+    Text(text, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(vertical = 3.dp))
+}

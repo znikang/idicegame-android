@@ -25,8 +25,9 @@ import com.znikang.idice.net.GAME_VERSION
 @Composable
 fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     val st = vm.state
+    if (vm.showRules) { Rules { vm.showRules = false }; return }
     when {
-        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() }, vm.buildInfo)
+        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() }, vm.buildInfo) { vm.showRules = true }
         vm.role == Role.JOINING -> RoomList(vm.rooms, vm.status, { vm.join(it, name.ifBlank { "玩家" }) }, { vm.leave() })
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
@@ -40,7 +41,7 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally, content = content)
 
 @Composable
-private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit, build: String) {
+private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit, build: String, onRules: () -> Unit) {
     Centered {
         Text("🎲 骰子對戰", fontSize = 36.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
@@ -51,7 +52,9 @@ private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJ
         Button(onHost, Modifier.fillMaxWidth().height(56.dp)) { Text("開房間（當房主）", fontSize = 18.sp) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onJoin, Modifier.fillMaxWidth().height(56.dp)) { Text("找房間加入", fontSize = 18.sp) }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(8.dp))
+        TextButton(onRules) { Text("📖 玩法說明", fontSize = 16.sp) }
+        Spacer(Modifier.height(20.dp))
         Text("版本 v$GAME_VERSION・Android $build", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
@@ -88,6 +91,7 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
             if (st.phase != Phase.LOBBY) Text("第 ${st.round} / ${st.rounds} 局・還有 ${st.remaining} 顆要拿出",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
+        TextButton({ vm.showRules = true }) { Text("說明") }
         TextButton({ vm.leave() }) { Text("離開") }
     }
     if (st.hostVer != GAME_VERSION) {

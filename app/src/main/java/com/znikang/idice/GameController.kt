@@ -25,7 +25,8 @@ class GameController(app: Application) : AndroidViewModel(app) {
     val buildInfo: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull() ?: ""
-    var code by mutableStateOf("")   // this host's room code
+    var code by mutableStateOf("")
+    var showRules by mutableStateOf(false)   // 玩法說明   // this host's room code
 
     private var server: GameServer? = null
     private var advertise: LanAdvertise? = null
