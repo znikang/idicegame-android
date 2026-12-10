@@ -38,8 +38,8 @@ fun Confetti(rain: Boolean = false, count: Int = 110, duration: Float = 4f) {
         List(count) {
             Piece(
                 x = if (rain) Random.nextFloat() else Random.nextFloat() * 2 - 1,
-                vx = Random.nextFloat() * 840 - 420,
-                vy = if (rain) 120 + Random.nextFloat() * 140 else -(350 + Random.nextFloat() * 550),
+                vx = Random.nextFloat() * 520 - 260,
+                vy = if (rain) 120 + Random.nextFloat() * 140 else -(240 + Random.nextFloat() * 380),
                 rot = Random.nextFloat() * 360, vr = Random.nextFloat() * 1080 - 540,
                 w = 7 + Random.nextFloat() * 5, h = 10 + Random.nextFloat() * 6,
                 delay = if (rain) Random.nextFloat() * duration * 0.5f else Random.nextFloat() * 0.15f,
@@ -71,7 +71,7 @@ fun Confetti(rain: Boolean = false, count: Int = 110, duration: Float = 4f) {
                 y = -20 * dp + (p.vy * lt + 60 * lt * lt) * dp
             } else {
                 x = size.width / 2 + (p.x * 40 + p.vx * lt) * dp
-                y = size.height * 0.22f + (p.vy * lt + 0.5f * 1100 * lt * lt) * dp
+                y = size.height * 0.38f + (p.vy * lt + 0.5f * 650 * lt * lt) * dp   // pops up, then drifts down
             }
             if (y > size.height + 30 * dp) continue
             val fade = min(1f, (duration - lt) / 0.8f)
