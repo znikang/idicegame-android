@@ -55,5 +55,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.zxing:core:3.5.3")                              // QR code 產生
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")  // QR code 掃描
     testImplementation("junit:junit:4.13.2")
 }

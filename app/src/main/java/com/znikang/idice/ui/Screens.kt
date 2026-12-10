@@ -21,14 +21,23 @@ import com.znikang.idice.net.PlayerView
 import com.znikang.idice.net.Room
 import com.znikang.idice.net.StateView
 import com.znikang.idice.net.GAME_VERSION
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @Composable
 fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     val st = vm.state
     if (vm.showRules) { Rules { vm.showRules = false }; return }
+    val scan = rememberScanner { raw -> vm.joinFromText(raw, name.ifBlank { "玩家" }) }
     when {
-        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() }, vm.buildInfo) { vm.showRules = true }
-        vm.role == Role.JOINING -> RoomList(vm.rooms, vm.status, { vm.join(it, name.ifBlank { "玩家" }) }, { vm.leave() })
+        vm.role == Role.NONE -> Home(name, onName, { vm.host(name.ifBlank { "房主" }) }, { vm.browse() }, vm.buildInfo, scan, vm.status) { vm.showRules = true }
+        vm.role == Role.JOINING -> RoomList(vm.rooms, vm.status, { vm.join(it, name.ifBlank { "玩家" }) }, { vm.leave() }, scan)
         st == null -> Centered { Text(vm.status.ifBlank { "連線中…" }) }
         st.phase == Phase.LOBBY -> Lobby(vm, st)
         st.phase == Phase.ROLLING -> Play(vm, st)
@@ -41,7 +50,8 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally, content = content)
 
 @Composable
-private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit, build: String, onRules: () -> Unit) {
+private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJoin: () -> Unit, build: String,
+                 onScan: () -> Unit, status: String, onRules: () -> Unit) {
     Centered {
         Text("🎲 骰子對戰", fontSize = 36.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
@@ -52,6 +62,10 @@ private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJ
         Button(onHost, Modifier.fillMaxWidth().height(56.dp)) { Text("開房間（當房主）", fontSize = 18.sp) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onJoin, Modifier.fillMaxWidth().height(56.dp)) { Text("找房間加入", fontSize = 18.sp) }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onScan, Modifier.fillMaxWidth().height(56.dp)) { Text("📷 掃描 QR 加入", fontSize = 18.sp) }
+        if (status.isNotEmpty()) Text(status, color = Color(0xFFFF8A80), fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp))
         Spacer(Modifier.height(8.dp))
         TextButton(onRules) { Text("📖 玩法說明", fontSize = 16.sp) }
         Spacer(Modifier.height(20.dp))
@@ -60,9 +74,13 @@ private fun Home(name: String, onName: (String) -> Unit, onHost: () -> Unit, onJ
 }
 
 @Composable
-private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, onBack: () -> Unit) {
+private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, onBack: () -> Unit, onScan: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp)) {
-        TextButton(onBack) { Text("← 返回") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onBack) { Text("← 返回") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onScan) { Text("📷 掃描 QR") }
+        }
         Text("附近的房間", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -102,8 +120,32 @@ private fun RoomList(rooms: List<Room>, status: String, onJoin: (Room) -> Unit, 
 
 @Composable
 private fun Lobby(vm: GameController, st: StateView) {
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
+    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    val askHotspot = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res.values.all { it }) vm.startHotspot() else vm.hotspotDenied()
+    }
+    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState())) {
         Header(st, vm)
+        if (st.amHost) {
+            Spacer(Modifier.height(16.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                val inv = vm.invite
+                if (inv != null) {
+                    QrImage(inv.toUri(), 200.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("其他人用 App 或相機掃這個 QR code 就能加入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    if (inv.ssid != null) Text("手機熱點「${inv.ssid}」 密碼 ${inv.pass}",
+                        color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                } else Text("取得網路位址中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (inv?.ssid == null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton({ askHotspot.launch(perms) }) { Text("沒有 Wi-Fi?開手機熱點一起玩") }
+                }
+                if (vm.hotspotStatus.isNotEmpty()) Text(vm.hotspotStatus, fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text("玩家（${st.players.count { it.connected }}）", fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -117,7 +159,7 @@ private fun Lobby(vm: GameController, st: StateView) {
                     color = if (same) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFF8A80))
             }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(20.dp))
         if (st.amHost) {
             Text("幾局分勝負", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -272,5 +314,20 @@ private fun Over(vm: GameController, st: StateView) {
         if (st.amHost) Button({ vm.restart() }, Modifier.fillMaxWidth().height(54.dp)) { Text("再玩一場", fontSize = 18.sp) }
         Spacer(Modifier.height(10.dp))
         OutlinedButton({ vm.leave() }, Modifier.fillMaxWidth().height(54.dp)) { Text("離開") }
+    }
+}
+
+/** Opens Google's QR scanner (no camera permission needed) and hands back the raw text. */
+@Composable
+private fun rememberScanner(onResult: (String) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val latest by rememberUpdatedState(onResult)
+    return remember(ctx) {
+        {
+            val opts = GmsBarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
+            GmsBarcodeScanning.getClient(ctx, opts).startScan()
+                .addOnSuccessListener { b -> b.rawValue?.let { latest(it) } }
+        }
     }
 }

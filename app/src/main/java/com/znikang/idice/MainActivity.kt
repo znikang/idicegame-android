@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
         vm = ViewModelProvider(this)[GameController::class.java]
         shake = ShakeDetector(this) { vm.shakeRoll() }
         val prefs = getSharedPreferences("idice", Context.MODE_PRIVATE)
+        this.prefs = prefs
+        if (savedInstanceState == null) handleLink(intent)
         setContent {
             MaterialTheme(colorScheme = Scheme) {
                 val controller: GameController = viewModel()
@@ -65,6 +67,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var prefs: android.content.SharedPreferences? = null
+
+    /** idice://join?… opened from the camera / another app: join that room. */
+    private fun handleLink(i: android.content.Intent?) {
+        val link = i?.data?.toString() ?: return
+        val name = prefs?.getString("name", "").orEmpty().ifBlank { "玩家" }
+        vm.joinFromText(link, name)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
     }
 
     override fun onResume() { super.onResume(); shake?.start() }

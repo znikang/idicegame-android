@@ -8,6 +8,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.znikang.idice.net.GameClient
 import com.znikang.idice.net.GameServer
+import com.znikang.idice.net.Hotspot
+import com.znikang.idice.net.Invite
+import com.znikang.idice.net.WifiJoiner
+import com.znikang.idice.net.localIpv4
+import java.net.InetAddress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.viewModelScope
 import com.znikang.idice.net.Intent
 import com.znikang.idice.net.LanAdvertise
 import com.znikang.idice.net.LanDiscovery
@@ -26,7 +35,13 @@ class GameController(app: Application) : AndroidViewModel(app) {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull() ?: ""
     var code by mutableStateOf("")
-    var showRules by mutableStateOf(false)   // 玩法說明   // this host's room code
+    var showRules by mutableStateOf(false)   // 玩法說明
+    /** Host: what the lobby QR code encodes (null until we know our IP). */
+    var invite by mutableStateOf<Invite?>(null); private set
+    var hotspotStatus by mutableStateOf(""); private set
+    private var hostName = ""
+    private val hotspot = Hotspot(app)
+    private var joiner: WifiJoiner? = null
 
     private var server: GameServer? = null
     private var advertise: LanAdvertise? = null
@@ -43,6 +58,68 @@ class GameController(app: Application) : AndroidViewModel(app) {
         code = s.code
         advertise = LanAdvertise(getApplication()).also { it.register(s.code, name, port) }
         status = "房號 ${s.code}，等玩家加入…"
+        hostName = name
+        refreshInvite()
+    }
+
+    /** Rebuild the QR payload from the current IP (and hotspot, if any). */
+    private fun refreshInvite(ssid: String? = null, pass: String? = null, sec: String? = null) {
+        val s = server ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            var ip: String? = null
+            repeat(20) {   // the hotspot interface can take a moment to get its address
+                ip = localIpv4(hotspot = ssid != null)
+                if (ip != null) return@repeat
+                delay(250)
+            }
+            val inv = ip?.let { Invite(it, s.port, s.code, hostName, ssid, pass, sec) }
+            launch(Dispatchers.Main) { if (server === s) invite = inv }
+        }
+    }
+
+    /** Host: open a phone hotspot just for the game and put its Wi-Fi into the QR code. */
+    fun startHotspot() {
+        if (server == null) return
+        hotspotStatus = "正在開熱點…"
+        hotspot.start(
+            onReady = { ssid, pass, sec -> hotspotStatus = ""; refreshInvite(ssid, pass, sec) },
+            onFail = { msg -> hotspotStatus = msg },
+        )
+    }
+
+    /** A scanned QR / opened link. Returns false (and shows why) if it isn't a room code. */
+    fun joinFromText(text: String?, name: String): Boolean {
+        val inv = Invite.parse(text)
+        if (inv == null) { status = "這不是 i骰子對戰 的房間 QR code"; return false }
+        joinInvite(inv, name); return true
+    }
+
+    fun hotspotDenied() { hotspotStatus = "沒有權限,無法開熱點" }
+
+    /** Join from a scanned QR code / idice:// link: connect to the host's Wi-Fi first if needed. */
+    fun joinInvite(inv: Invite, name: String) {
+        leave()
+        role = Role.CLIENT
+        val ssid = inv.ssid
+        if (ssid != null) {
+            status = "連到 ${inv.hostName} 的手機熱點「$ssid」…
+跳出視窗時請按「連線」"
+            val j = WifiJoiner(getApplication())
+            joiner = j
+            j.join(ssid, inv.pass ?: "", inv.security,
+                onNetwork = { net -> viewModelScope.launch(Dispatchers.Main) { if (joiner === j) connectTo(inv, name, net.socketFactory) } },
+                onFail = { msg -> viewModelScope.launch(Dispatchers.Main) { if (joiner === j) { status = msg; role = Role.NONE } } },
+            )
+        } else connectTo(inv, name, null)
+    }
+
+    private fun connectTo(inv: Invite, name: String, factory: javax.net.SocketFactory?) {
+        status = "連線到 ${inv.hostName} 的房間…"
+        client = GameClient(InetAddress.getByName(inv.host), inv.port, name,
+            onState = { st -> state = st; status = "" },
+            onClosed = { if (role == Role.CLIENT) { status = if (state == null) "連不上房間(確認和房主在同一個 Wi-Fi)" else "連線中斷"; role = Role.NONE; state = null } },
+            factory = factory,
+        ).also { it.connect() }
     }
 
     // ---- browse + join ----
@@ -102,6 +179,9 @@ class GameController(app: Application) : AndroidViewModel(app) {
         server?.stop(); server = null
         client?.stop(); client = null
         discovery?.stop(); discovery = null
+        joiner?.stop(); joiner = null
+        hotspot.stop()
+        invite = null; hotspotStatus = ""
         rooms.clear()
         state = null; code = ""; status = ""
         role = Role.NONE

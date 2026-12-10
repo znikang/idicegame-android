@@ -17,6 +17,8 @@ class GameClient(
     private val name: String,
     private val onState: (StateView) -> Unit,
     private val onClosed: () -> Unit,
+    /** Set when joining over a specific network (the host's phone hotspot). */
+    private val factory: javax.net.SocketFactory? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var out: OutputStream? = null
@@ -24,7 +26,7 @@ class GameClient(
 
     fun connect() {
         scope.launch {
-            val s = Socket()
+            val s = factory?.createSocket() ?: Socket()
             runCatching { s.connect(InetSocketAddress(host, port), 5000) }
                 .onFailure { onClosed(); return@launch }
             socket = s
