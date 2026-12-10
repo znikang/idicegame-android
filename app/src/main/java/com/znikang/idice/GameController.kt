@@ -102,8 +102,7 @@ class GameController(app: Application) : AndroidViewModel(app) {
         role = Role.CLIENT
         val ssid = inv.ssid
         if (ssid != null) {
-            status = "連到 ${inv.hostName} 的手機熱點「$ssid」…
-跳出視窗時請按「連線」"
+            status = "連到 ${inv.hostName} 的手機熱點「$ssid」…\n跳出視窗時請按「連線」"
             val j = WifiJoiner(getApplication())
             joiner = j
             j.join(ssid, inv.pass ?: "", inv.security,
