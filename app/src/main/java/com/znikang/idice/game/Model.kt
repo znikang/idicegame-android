@@ -120,6 +120,8 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
             p.needsRoll = true
             p.inRound = p.connected
         }
+        // 每局換人先喊: round 1 starts with the first player, round 2 with the next, …
+        callerIndex = (round - 1).coerceAtLeast(0) % maxOf(1, order.size)
     }
 
     /** A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically. */

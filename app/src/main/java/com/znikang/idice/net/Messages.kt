@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** Newline-delimited JSON over TCP, byte-for-byte compatible with the iOS client/host. */
 
 /** Game/protocol version — bump on every rule or protocol change; must match on iOS. */
-const val GAME_VERSION = "1.6"
+const val GAME_VERSION = "1.7"
 
 fun Game.toJson(you: String): String {
     val o = JSONObject()
