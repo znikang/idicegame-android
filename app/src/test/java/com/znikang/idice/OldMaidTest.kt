@@ -47,7 +47,7 @@ class OldMaidTest {
             val loser = g.player(g.loserId!!)!!
             assertEquals(listOf(Cards.JOKER), loser.hand)
             assertEquals(0, loser.delta)
-            assertEquals(n * (n - 1) / 2, g.players.sumOf { it.delta })
+            assertEquals("n=$n seed=$seed places=${g.players.map { it.place }} d=${g.players.map { it.delta }}", n * (n - 1) / 2, g.players.sumOf { it.delta })
         }
     }
 

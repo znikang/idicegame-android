@@ -58,4 +58,12 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")                              // QR code 產生
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")  // QR code 掃描
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")   // real org.json for protocol tests (android.jar only has stubs)
+}
+
+tasks.withType<Test> {
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
