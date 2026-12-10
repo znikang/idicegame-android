@@ -10,7 +10,10 @@ const val MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
 enum class Phase { LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
 
-enum class Mode { DICE, BIGTWO, OLDMAID }
+enum class Mode { DICE, BIGTWO, OLDMAID, LIAR }
+
+/** 吹牛: "[count] 個 [face]"; [zhai] = 齋 (1 不當百搭). */
+data class Bid(val by: String, val count: Int, val face: Int, val zhai: Boolean)
 
 const val BIGTWO_MAX = 4
 
@@ -106,6 +109,14 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     var drawPair: List<Int> = emptyList()
     var loserId: String? = null
     private var outCount = 0
+
+    // 吹牛 state (valid during PLAYING): turnId bids next or opens
+    var bid: Bid? = null
+    val bids = mutableListOf<Bid>()  // this 局's bids, oldest first
+    val zhai get() = bid?.zhai == true
+    var openBy: String? = null
+    var actual = 0                    // how many matched when it was opened
+    private var liarStarter: String? = null
     private var botHovers = 0         // how many more cards a drawing bot points at before it draws
     private var reacted = ""           // last thing a bot reacted to (so it reacts once)
 
@@ -133,6 +144,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
             if (pendingCall == null) normalizeCaller() else checkStepDone()
         }
         if (phase == Phase.PLAYING && !on && mode == Mode.OLDMAID) { oldMaidLeave(id); return }
+        if (phase == Phase.PLAYING && !on && mode == Mode.LIAR) { liarLeave(id); return }
         if (phase == Phase.PLAYING && !on) {
             val live = order
             when {
@@ -164,7 +176,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** One computer move, if one is due (bots only look at their own dice / cards). True if state changed. */
     fun botMove(): Boolean {
-        if (phase == Phase.PLAYING) return if (mode == Mode.OLDMAID) botOldMaid() else botBigTwo()
+        if (phase == Phase.PLAYING) return when (mode) { Mode.OLDMAID -> botOldMaid(); Mode.LIAR -> botLiar(); else -> botBigTwo() }
         if (phase != Phase.ROLLING) return false
         val live = order
         if (pendingCall == null) live.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
@@ -217,6 +229,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     private fun beginRound() {
         if (mode == Mode.BIGTWO) { beginBigTwo(); return }
         if (mode == Mode.OLDMAID) { beginOldMaid(); return }
+        if (mode == Mode.LIAR) { beginLiar(); return }
         phase = Phase.ROLLING
         winnerId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
@@ -235,7 +248,8 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** A player rolls their own un-taken dice (button or shake). Nothing is rolled automatically. */
     fun roll(id: String) {
-        if (phase != Phase.ROLLING || pendingCall != null) return
+        val liar = phase == Phase.PLAYING && mode == Mode.LIAR
+        if (!liar && (phase != Phase.ROLLING || pendingCall != null)) return
         val p = player(id) ?: return
         if (!p.needsRoll) return
         for (i in 0 until DICE) if (!p.taken[i]) p.dice[i] = rng.nextInt(1, 7)
@@ -325,6 +339,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         remaining = DICE; callerIndex = 0; pendingCall = null
         turnId = null; lastPlay = null; lastBy = null; passes = 0; mustInclude = null
         aim = null; drawBy = null; drawFrom = null; drawCard = null; drawPair = emptyList(); loserId = null
+        bid = null; bids.clear(); openBy = null; actual = 0; liarStarter = null
         for (p in players) {
             p.place = -1
             p.wins = 0; p.score = 0; p.delta = 0; p.hand = mutableListOf(); p.passed = false
@@ -549,6 +564,7 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
 
     /** How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw). */
     fun botDelayMs(): Long = when {
+        mode == Mode.LIAR && phase == Phase.PLAYING -> if (allRolled) (1100..2000).random(rng).toLong() else (500..900).random(rng).toLong()
         mode != Mode.OLDMAID || phase != Phase.PLAYING -> (700..1300).random(rng).toLong()
         aim == null -> (1500..2100).random(rng).toLong()      // let the last draw's reveal play out
         else -> (550..950).random(rng).toLong()
@@ -592,5 +608,129 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
             return true
         }
         return draw(b.id, a.coerceIn(0, n - 1))
+    }
+
+    // ---------------- 吹牛 ----------------
+
+    /** 1 is the biggest face when comparing bids of the same count. */
+    private fun faceRank(f: Int) = if (f == 1) 7 else f
+
+    /** The smallest count allowed for the first bid: 人數+1 (齋: 人數). */
+    fun liarMin(z: Boolean) = order.size + if (z) 0 else 1
+
+    /** Is "[c] 個 [f]" (齋 if [z] or f == 1) a legal next bid? */
+    fun bidOk(c: Int, f: Int, z0: Boolean): Boolean {
+        if (f !in 1..6) return false
+        val z = z0 || f == 1
+        if (c > order.size * DICE) return false
+        val cur = bid ?: return c >= liarMin(z)
+        if (cur.zhai && !z) return false                       // once 齋, stays 齋
+        if (z && !cur.zhai) return c >= cur.count             // 改喊齋: same count is enough
+        return c > cur.count || (c == cur.count && faceRank(f) > faceRank(cur.face))
+    }
+
+    /** How many dice on the table count for "x 個 [f]". */
+    fun countFace(f: Int, z: Boolean): Int =
+        order.sumOf { p -> p.dice.count { d -> d == f || (!z && f != 1 && d == 1) } }
+
+    private fun beginLiar() {
+        phase = Phase.PLAYING
+        winnerId = null; tie = false; loserId = null
+        bid = null; bids.clear(); openBy = null; actual = 0
+        for (p in players) {
+            p.inRound = p.connected; p.delta = 0
+            for (i in 0 until DICE) { p.dice[i] = 0; p.taken[i] = false }
+            p.needsRoll = p.connected
+        }
+        val live = order
+        if (live.isEmpty()) return
+        // 輸的人先喊; round 1 (or if they left) by seat
+        turnId = liarStarter?.takeIf { s -> live.any { it.id == s } } ?: live[(round - 1).coerceAtLeast(0) % live.size].id
+    }
+
+    /** Bid "[c] 個 [f]" (齋 if [z]) on your turn. */
+    fun bidLiar(id: String, c: Int, f: Int, z: Boolean): Boolean {
+        if (phase != Phase.PLAYING || mode != Mode.LIAR || id != turnId || !allRolled) return false
+        if (!bidOk(c, f, z)) return false
+        val b = Bid(id, c, f, z || f == 1)
+        bid = b; bids += b
+        turnId = nextAfter(id)
+        return true
+    }
+
+    /** 開! Count the table: the bid stands → the opener loses, otherwise the bidder loses. */
+    fun openLiar(id: String): Boolean {
+        if (phase != Phase.PLAYING || mode != Mode.LIAR || id != turnId) return false
+        val b = bid ?: return false
+        openBy = id
+        actual = countFace(b.face, b.zhai)
+        val loser = if (actual >= b.count) id else b.by
+        endLiar(loser, if (loser == id) b.by else id)
+        return true
+    }
+
+    private fun endLiar(loser: String?, winner: String?) {
+        phase = Phase.REVEAL
+        turnId = null; tie = false
+        loserId = loser; winnerId = winner
+        liarStarter = loser
+        for (p in order) p.delta = 0
+        player(loser ?: "")?.let { it.delta = -1; it.score -= 1 }
+        player(winner ?: "")?.let { it.wins += 1 }
+    }
+
+    private fun liarLeave(id: String) {
+        val live = order
+        if (live.size < 2) { endLiar(null, live.firstOrNull()?.id); return }
+        if (turnId == id) turnId = nextAfter(id)
+    }
+
+    /** P(at least [need] successes in [n] tries with chance [p]). */
+    private fun atLeast(need: Int, n: Int, p: Double): Double {
+        if (need <= 0) return 1.0
+        if (need > n) return 0.0
+        var sum = 0.0
+        var c = 1.0                                   // C(n, k), built up
+        for (k in 0..n) {
+            if (k > 0) c = c * (n - k + 1) / k
+            if (k >= need) sum += c * Math.pow(p, k.toDouble()) * Math.pow(1 - p, (n - k).toDouble())
+        }
+        return sum
+    }
+
+    /** How likely a bid is true from a bot's point of view (its own dice known, the rest random). */
+    private fun chance(me: Player, c: Int, f: Int, z: Boolean): Double {
+        val own = me.dice.count { d -> d == f || (!z && f != 1 && d == 1) }
+        val unknown = (order.size - 1) * DICE
+        val p = if (z || f == 1) 1.0 / 6 else 1.0 / 3
+        return atLeast(c - own, unknown, p)
+    }
+
+    /**
+     * 電腦玩家 for 吹牛: rolls, then either opens a bid that's probably false, or raises to the most
+     * believable bid (mostly faces it holds, sometimes a bluff).
+     */
+    private fun botLiar(): Boolean {
+        order.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
+        if (!allRolled) return false
+        val b = turnId?.let { player(it) } ?: return false
+        if (!b.isBot) return false
+        val cur = bid
+        if (cur != null) {
+            val p = chance(b, cur.count, cur.face, cur.zhai)
+            if (p < 0.3 + rng.nextDouble() * 0.15) return openLiar(b.id)
+        }
+        // candidate raises: a few counts above the current one, every face, 齋 or not
+        val base = cur?.count ?: liarMin(true)
+        var best: Bid? = null
+        var bestScore = -1e9
+        for (c in base..base + 2) for (f in 1..6) for (z in listOf(false, true)) {
+            if (!bidOk(c, f, z)) continue
+            val zz = z || f == 1
+            val score = chance(b, c, f, zz) - (c - base) * 0.08 + rng.nextDouble() * 0.25
+            if (score > bestScore) { bestScore = score; best = Bid(b.id, c, f, zz) }
+        }
+        val pick = best ?: return if (cur != null) openLiar(b.id) else false
+        return bidLiar(b.id, pick.count, pick.face, pick.zhai)
     }
 }

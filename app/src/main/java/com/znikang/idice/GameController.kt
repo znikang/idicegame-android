@@ -170,6 +170,8 @@ class GameController(app: Application) : AndroidViewModel(app) {
     fun aim(i: Int) = send(Intent.aim(i))
     fun shuffleHand() = send(Intent.shuffle())
     fun emote(e: String) = send(Intent.emote(e))
+    fun bid(c: Int, f: Int, z: Boolean) = send(Intent.bid(c, f, z))
+    fun openBid() = send(Intent.open())
     fun removeBot(id: String) = send(Intent.removeBot(id))
 
     /** Shake: roll your dice if you still need to; otherwise use your once-per-局 re-roll as caller. */
@@ -177,6 +179,7 @@ class GameController(app: Application) : AndroidViewModel(app) {
         val st = state ?: return
         val me = st.me ?: return
         if (role != Role.HOSTING && role != Role.CLIENT) return
+        if (st.phase == com.znikang.idice.game.Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.LIAR) { if (me.needsRoll) roll(); return }
         if (st.phase != com.znikang.idice.game.Phase.ROLLING || st.pendingCall != null) return
         if (me.needsRoll) roll()
         else if (st.amCaller && st.allRolled && !me.usedRegret) regret()

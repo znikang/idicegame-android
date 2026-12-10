@@ -125,6 +125,25 @@ fun Rules(onBack: () -> Unit) {
         Section("計分") {
             Bullet("越早出完分數越高：第 1 個出完拿（人數−1）分，依序遞減，拿著鬼牌的人 0 分。幾局打完，總分最高的人是冠軍。")
         }
+
+        Spacer(Modifier.height(28.dp))
+        Text("🗣️ 吹牛", fontSize = 26.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+        Text("房主在大廳選「吹牛」。2 人以上，可以加電腦玩家。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("怎麼玩") {
+            Bullet("1. 每人 5 顆骰子，搖完只有自己看得到。")
+            Bullet("2. 輪流喊「全場有幾個幾點」，例如「4 個 5」。下一個人要喊更大，或喊「開」。")
+            Bullet("3. 開了就翻開全部骰子來數：數到了 → 開的人輸；數不到 → 喊的人輸。輸的人直接結算這局。")
+            Bullet("4. 下一局由輸的人先喊。")
+        }
+        Section("喊數規則") {
+            Bullet("第一個喊的最少要喊「人數＋1」個（喊齋最少「人數」個）。")
+            Bullet("之後要喊更大：數量更多，或數量一樣但點數更大（2 < 3 < 4 < 5 < 6 < 1）。")
+            Bullet("1 是百搭，可以當任何點數。")
+            Bullet("齋：喊「齋」（或直接喊 1）之後，1 就不算百搭了，這局之後都只能喊齋。從一般改喊齋，數量一樣就可以。")
+        }
+        Section("計分") {
+            Bullet("每局輸的人記一次。全部局打完，輸最少的人是冠軍。")
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -61,6 +61,8 @@ fun GameScreen(vm: GameController, name: String, onName: (String) -> Unit) {
         st.phase == Phase.LOBBY -> Lobby(vm, st)
         st.phase == Phase.ROLLING -> Play(vm, st)
         st.phase == Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.OLDMAID -> PlayOldMaid(vm, st)
+        st.phase == Phase.PLAYING && st.mode == com.znikang.idice.game.Mode.LIAR -> PlayLiar(vm, st)
+        st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.LIAR -> RevealLiar(vm, st)
         st.phase == Phase.PLAYING -> PlayBigTwo(vm, st)
         st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.OLDMAID -> RevealOldMaid(vm, st)
         st.phase == Phase.REVEAL && st.mode == com.znikang.idice.game.Mode.BIGTWO -> RevealBigTwo(vm, st)
@@ -406,7 +408,7 @@ private fun Over(vm: GameController, st: StateView) {
                     .padding(14.dp)) {
                     Text((if (p.id == st.championId) "👑 " else "") + p.name, Modifier.weight(1f), fontSize = 17.sp,
                         fontWeight = if (p.id == st.championId) FontWeight.Bold else FontWeight.Normal)
-                    Text(if (st.mode != com.znikang.idice.game.Mode.DICE) "${p.score} 分" else "${p.wins} 勝", fontWeight = FontWeight.Bold)
+                    Text(if (st.mode == com.znikang.idice.game.Mode.LIAR) "輸 ${-p.score} 次" else if (st.mode != com.znikang.idice.game.Mode.DICE) "${p.score} 分" else "${p.wins} 勝", fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(28.dp))

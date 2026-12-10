@@ -109,6 +109,7 @@ fun ModePicker(vm: GameController, st: StateView) {
             FilterChip(st.mode == Mode.DICE, { vm.setMode(Mode.DICE) }, { Text("🎲 骰子") })
             FilterChip(st.mode == Mode.BIGTWO, { vm.setMode(Mode.BIGTWO) }, { Text("🃏 大老二 2–4 人") })
             FilterChip(st.mode == Mode.OLDMAID, { vm.setMode(Mode.OLDMAID) }, { Text("👻 抽鬼牌") })
+            FilterChip(st.mode == Mode.LIAR, { vm.setMode(Mode.LIAR) }, { Text("🗣️ 吹牛") })
         }
         Spacer(Modifier.height(16.dp))
     } else {
@@ -281,7 +282,7 @@ fun RevealBigTwo(vm: GameController, st: StateView) {
     }
 }
 
-fun modeLabel(m: Mode) = when (m) { Mode.DICE -> "🎲 骰子"; Mode.BIGTWO -> "🃏 大老二"; Mode.OLDMAID -> "👻 抽鬼牌" }
+fun modeLabel(m: Mode) = when (m) { Mode.DICE -> "🎲 骰子"; Mode.BIGTWO -> "🃏 大老二"; Mode.OLDMAID -> "👻 抽鬼牌"; Mode.LIAR -> "🗣️ 吹牛" }
 
 /** Lobby helper: can the host start the chosen game with this many players? */
 fun bigTwoStartHint(st: StateView): String? {

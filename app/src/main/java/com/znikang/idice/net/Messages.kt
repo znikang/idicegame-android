@@ -11,7 +11,7 @@ import org.json.JSONObject
 /** Newline-delimited JSON over TCP, byte-for-byte compatible with the iOS client/host. */
 
 /** Game/protocol version — bump on every rule or protocol change; must match on iOS. */
-const val GAME_VERSION = "2.1"
+const val GAME_VERSION = "2.2"
 
 fun Game.toJson(you: String): String {
     val o = JSONObject()
@@ -35,6 +35,12 @@ fun Game.toJson(you: String): String {
     drawTarget?.let { o.put("target", it) }
     aim?.let { o.put("aim", it) }
     loserId?.let { o.put("loserId", it) }
+    if (mode == Mode.LIAR) {
+        o.put("bids", JSONArray(bids.takeLast(8).map { b ->
+            JSONObject().put("by", b.by).put("c", b.count).put("f", b.face).put("z", b.zhai)
+        }))
+        openBy?.let { o.put("openBy", it); o.put("actual", actual) }
+    }
     if (drawSeq > 0) {
         val d = JSONObject().put("seq", drawSeq).put("by", drawBy ?: "").put("from", drawFrom ?: "").put("pair", JSONArray(drawPair))
         // only the two players involved know which card moved
@@ -94,7 +100,23 @@ data class StateView(
     val target: String? = null, val aim: Int? = null, val loserId: String? = null,
     val drawSeq: Int = 0, val drawBy: String? = null, val drawFrom: String? = null,
     val drawCard: Int? = null, val drawPair: List<Int> = emptyList(),
+    // 吹牛: bids this 局 (latest last)
+    val bids: List<BidView> = emptyList(), val openBy: String? = null, val actual: Int = 0,
 ) {
+    val bid get() = bids.lastOrNull()
+    val zhai get() = bid?.zhai == true
+    /** Same rule as the host's Game.bidOk, so the picker only offers legal bids. */
+    fun bidOk(c: Int, f: Int, z0: Boolean): Boolean {
+        if (f !in 1..6) return false
+        val z = z0 || f == 1
+        val n = players.count { it.connected && it.inRound }
+        if (c > n * dice) return false
+        val cur = bid ?: return c >= n + if (z) 0 else 1
+        if (cur.zhai && !z) return false
+        if (z && !cur.zhai) return c >= cur.count
+        val r = { x: Int -> if (x == 1) 7 else x }
+        return c > cur.count || (c == cur.count && r(f) > r(cur.face))
+    }
     val amTarget get() = you == target
     val amTurn get() = you == turnId
     fun nameOf(id: String?) = players.firstOrNull { it.id == id }?.name ?: ""
@@ -152,8 +174,17 @@ fun parseState(line: String): StateView? {
         o.optJSONObject("draw")?.optString("from")?.ifEmpty { null },
         o.optJSONObject("draw")?.let { d -> if (d.has("card")) d.optInt("card") else null },
         o.optJSONObject("draw")?.optJSONArray("pair")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList(),
+        o.optJSONArray("bids")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { b ->
+            BidView(b.optString("by"), b.optInt("c"), b.optInt("f"), b.optBoolean("z")) } } } ?: emptyList(),
+        o.optString("openBy").ifEmpty { null },
+        o.optInt("actual"),
     )
 }
+
+data class BidView(val by: String, val count: Int, val face: Int, val zhai: Boolean) {
+    val label get() = "$count 個 ${if (face == 1) "1" else face.toString()}" + if (zhai) " 齋" else ""
+}
+
 
 fun parseMode(s: String) = Mode.values().firstOrNull { it.name.lowercase() == s } ?: Mode.DICE
 
@@ -177,4 +208,6 @@ object Intent {
     fun aim(i: Int) = JSONObject().put("t", "aim").put("i", i).toString()
     fun shuffle() = JSONObject().put("t", "shuffle").toString()
     fun emote(e: String) = JSONObject().put("t", "emote").put("e", e).toString()
+    fun bid(c: Int, f: Int, z: Boolean) = JSONObject().put("t", "bid").put("c", c).put("f", f).put("z", z).toString()
+    fun open() = JSONObject().put("t", "open").toString()
 }

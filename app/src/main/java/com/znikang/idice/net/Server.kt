@@ -108,6 +108,8 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
             "aim" -> game.aimAt(from, o.optInt("i", -1))
             "shuffle" -> game.shuffleHand(from)
             "emote" -> game.emote(from, o.optString("e"))
+            "bid" -> game.bidLiar(from, o.optInt("c"), o.optInt("f"), o.optBoolean("z"))
+            "open" -> game.openLiar(from)
             "play" -> {
                 val a = o.optJSONArray("cards")
                 game.play(from, if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) })
