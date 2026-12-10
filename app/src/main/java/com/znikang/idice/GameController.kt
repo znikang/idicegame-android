@@ -163,6 +163,9 @@ class GameController(app: Application) : AndroidViewModel(app) {
     fun next() = send(Intent.next())
     fun restart() = send(Intent.restart())
     fun addBot() = send(Intent.addBot())
+    fun setMode(m: com.znikang.idice.game.Mode) = send(Intent.mode(m))
+    fun play(cards: List<Int>) = send(Intent.play(cards))
+    fun pass() = send(Intent.pass())
     fun removeBot(id: String) = send(Intent.removeBot(id))
 
     /** Shake: roll your dice if you still need to; otherwise use your once-per-局 re-roll as caller. */

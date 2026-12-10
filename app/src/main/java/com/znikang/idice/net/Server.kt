@@ -103,6 +103,12 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
                 game.take(from, idx)
             }
             "rounds" -> if (from == hostId) game.configureRounds(o.optInt("n"))
+            "mode" -> if (from == hostId) game.setMode(if (o.optString("m") == "bigtwo") com.znikang.idice.game.Mode.BIGTWO else com.znikang.idice.game.Mode.DICE)
+            "play" -> {
+                val a = o.optJSONArray("cards")
+                game.play(from, if (a == null) emptyList() else (0 until a.length()).map { a.getInt(it) })
+            }
+            "pass" -> game.pass(from)
             "start" -> if (from == hostId) game.start()
             "next" -> if (from == hostId) game.next()
             "restart" -> if (from == hostId) game.restart()
@@ -133,7 +139,7 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
     /** 電腦玩家: one move after a short, human-ish pause; each move publishes and schedules the next. */
     private var botPending = false
     private fun scheduleBots() {
-        if (botPending || game.phase != com.znikang.idice.game.Phase.ROLLING || !game.hasBots) return
+        if (botPending || !game.botsActive) return
         botPending = true
         scope.launch(gameThread) {
             kotlinx.coroutines.delay((700..1300).random().toLong())

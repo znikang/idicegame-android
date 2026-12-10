@@ -8,7 +8,11 @@ const val DICE = 5
 const val MAX_PLAYERS = 8
 const val MAX_TAKE = 3   // 每次喊拿出最多 3 顆
 
-enum class Phase { LOBBY, ROLLING, REVEAL, OVER }
+enum class Phase { LOBBY, ROLLING, PLAYING, REVEAL, OVER }   // ROLLING = 骰子, PLAYING = 大老二
+
+enum class Mode { DICE, BIGTWO }
+
+const val BIGTWO_MAX = 4
 
 class Player(
     val id: String,
@@ -26,6 +30,11 @@ class Player(
     var connected: Boolean = true,
     var isHost: Boolean = false,
     var isBot: Boolean = false,        // 電腦玩家 (played by the host)
+    // 大老二
+    var hand: MutableList<Int> = mutableListOf(),
+    var score: Int = 0,
+    var passed: Boolean = false,       // passed since the last play in this trick
+    var delta: Int = 0,                // score change in the last 局
 ) {
     val takenCount get() = taken.count { it }
 }
@@ -75,6 +84,15 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     var championId: String? = null
     var tie = false
 
+    var mode = Mode.DICE
+
+    // 大老二 state (valid during PLAYING)
+    var turnId: String? = null
+    var lastPlay: Combo? = null
+    var lastBy: String? = null
+    var passes = 0
+    var mustInclude: Int? = null      // the opening play must contain this card (♣3, or the lowest dealt)
+
     // take-out state (valid during ROLLING)
     var remaining = DICE
     var callerIndex = 0
@@ -98,6 +116,13 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase == Phase.ROLLING) {
             if (pendingCall == null) normalizeCaller() else checkStepDone()
         }
+        if (phase == Phase.PLAYING && !on) {
+            val live = order
+            when {
+                live.size < 2 -> live.firstOrNull()?.let { endBigTwoRound(it) }
+                turnId == id -> { turnId = nextAfter(id); if (lastBy == id) lastBy = null }
+            }
+        }
     }
 
     // ---- 電腦玩家 ----
@@ -117,8 +142,12 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (phase == Phase.LOBBY) players.removeAll { it.id == id && it.isBot }
     }
 
-    /** One computer move, if one is due (bots only look at their own dice). True if state changed. */
+    /** True when a bot may have something to do (the host then schedules [botMove]). */
+    val botsActive get() = hasBots && (phase == Phase.ROLLING || phase == Phase.PLAYING)
+
+    /** One computer move, if one is due (bots only look at their own dice / cards). True if state changed. */
     fun botMove(): Boolean {
+        if (phase == Phase.PLAYING) return botBigTwo()
         if (phase != Phase.ROLLING) return false
         val live = order
         if (pendingCall == null) live.firstOrNull { it.isBot && it.needsRoll }?.let { roll(it.id); return true }
@@ -154,13 +183,22 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     /** Host actions */
     fun configureRounds(n: Int) { if (phase == Phase.LOBBY) rounds = n.coerceIn(1, 20) }
 
+    fun setMode(m: Mode) { if (phase == Phase.LOBBY) mode = m }
+
+    /** Players count allowed to start the chosen game. */
+    fun canStart(): Boolean {
+        val n = players.count { it.connected }
+        return if (mode == Mode.BIGTWO) n in 2..BIGTWO_MAX else n >= 2
+    }
+
     fun start() {
-        if (phase != Phase.LOBBY || players.count { it.connected } < 2) return
+        if (phase != Phase.LOBBY || !canStart()) return
         round = 1
         beginRound()
     }
 
     private fun beginRound() {
+        if (mode == Mode.BIGTWO) { beginBigTwo(); return }
         phase = Phase.ROLLING
         winnerId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
@@ -253,8 +291,9 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         if (round >= rounds) {
             phase = Phase.OVER
             val live = order
-            val max = live.maxOfOrNull { it.wins } ?: 0
-            val tops = live.filter { it.wins == max }
+            val pts: (Player) -> Int = { if (mode == Mode.BIGTWO) it.score else it.wins }
+            val max = live.maxOfOrNull(pts) ?: 0
+            val tops = live.filter { pts(it) == max }
             championId = if (tops.size == 1) tops[0].id else null
         } else {
             round++
@@ -266,8 +305,101 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         phase = Phase.LOBBY
         round = 0; winnerId = null; championId = null; tie = false
         remaining = DICE; callerIndex = 0; pendingCall = null
+        turnId = null; lastPlay = null; lastBy = null; passes = 0; mustInclude = null
         for (p in players) {
-            p.wins = 0; p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
+            p.wins = 0; p.score = 0; p.delta = 0; p.hand = mutableListOf(); p.passed = false
+            p.taken = BooleanArray(DICE); p.steppedThisCall = false; p.usedRegret = false; p.needsRoll = false; p.inRound = false
         }
+    }
+
+    // ---------------- 大老二 ----------------
+
+    private fun beginBigTwo() {
+        phase = Phase.PLAYING
+        winnerId = null; tie = false
+        lastPlay = null; lastBy = null; passes = 0
+        for (p in players) { p.inRound = p.connected; p.hand = mutableListOf(); p.passed = false; p.delta = 0 }
+        val live = order
+        val deck = (0 until 52).shuffled(rng)
+        live.forEachIndexed { i, p -> p.hand = deck.subList(i * 13, i * 13 + 13).sorted().toMutableList() }
+        // ♣3 opens; with fewer than 4 players it may be undealt, then the lowest dealt card opens
+        val lowest = live.flatMap { it.hand }.minOrNull()
+        mustInclude = lowest
+        turnId = live.firstOrNull { lowest != null && lowest in it.hand }?.id
+    }
+
+    private fun nextAfter(id: String): String? {
+        val live = order
+        if (live.isEmpty()) return null
+        val all = players.filter { it.connected && it.inRound || it.id == id }
+        val i = all.indexOfFirst { it.id == id }
+        if (i < 0) return live.first().id
+        for (k in 1..all.size) {
+            val p = all[(i + k) % all.size]
+            if (p.connected && p.inRound) return p.id
+        }
+        return live.first().id
+    }
+
+    /** Play [cards] on your turn. Returns false if it isn't a legal play. */
+    fun play(id: String, cards: List<Int>): Boolean {
+        if (phase != Phase.PLAYING || id != turnId) return false
+        val p = player(id) ?: return false
+        if (!cards.all { it in p.hand }) return false
+        val combo = BigTwo.classify(cards) ?: return false
+        mustInclude?.let { if (it !in combo.cards) return false }
+        lastPlay?.let { if (!combo.beats(it)) return false }
+        p.hand.removeAll(combo.cards)
+        lastPlay = combo; lastBy = id; passes = 0; mustInclude = null
+        for (q in players) q.passed = false
+        if (p.hand.isEmpty()) { endBigTwoRound(p); return true }
+        turnId = nextAfter(id)
+        return true
+    }
+
+    /** Pass on your turn (not allowed when you lead). */
+    fun pass(id: String): Boolean {
+        if (phase != Phase.PLAYING || id != turnId || lastPlay == null) return false
+        val p = player(id) ?: return false
+        p.passed = true
+        passes++
+        val live = order
+        if (passes >= live.size - 1) {
+            // everyone else passed: the last player to play leads a new trick
+            val leader = lastBy?.takeIf { lb -> live.any { it.id == lb } } ?: nextAfter(id)
+            lastPlay = null; lastBy = null; passes = 0
+            for (q in players) q.passed = false
+            turnId = leader
+        } else turnId = nextAfter(id)
+        return true
+    }
+
+    private fun endBigTwoRound(w: Player) {
+        phase = Phase.REVEAL
+        winnerId = w.id; tie = false; turnId = null
+        var sum = 0
+        for (l in order) if (l.id != w.id) { val pen = l.hand.size; l.score -= pen; l.delta = -pen; sum += pen }
+        w.score += sum; w.delta = sum; w.wins++
+    }
+
+    /** 電腦玩家 for 大老二: lead the lowest card in the biggest group; follow with the smallest beater. */
+    private fun botBigTwo(): Boolean {
+        val b = turnId?.let { player(it) } ?: return false
+        if (!b.isBot) return false
+        val legal = BigTwo.legalPlays(b.hand, lastPlay, mustInclude)
+        val last = lastPlay
+        if (last == null) {
+            val low = b.hand.minOrNull() ?: return false
+            val pick = legal.filter { low in it.cards }
+                .sortedWith(compareByDescending<Combo> { it.kind.size }.thenBy { it.kind.tier }.thenBy { it.key })
+                .firstOrNull() ?: legal.firstOrNull() ?: return false
+            return play(b.id, pick.cards)
+        }
+        if (legal.isEmpty()) return pass(b.id)
+        val pick = legal.first()
+        // don't burn a 2 too early while everyone still has plenty of cards
+        val othersMin = order.filter { it.id != b.id }.minOfOrNull { it.hand.size } ?: 13
+        if (pick.cards.any { Cards.rank(it) == 12 } && othersMin > 5 && rng.nextInt(3) == 0) return pass(b.id)
+        return play(b.id, pick.cards)
     }
 }
