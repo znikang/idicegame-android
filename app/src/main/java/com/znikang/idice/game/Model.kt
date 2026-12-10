@@ -106,6 +106,8 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
     var drawPair: List<Int> = emptyList()
     var loserId: String? = null
     private var outCount = 0
+    private var botHovers = 0         // how many more cards a drawing bot points at before it draws
+    private var reacted = ""           // last thing a bot reacted to (so it reacts once)
 
     // take-out state (valid during ROLLING)
     var remaining = DICE
@@ -545,12 +547,50 @@ class Game(val code: String, hostId: String, hostName: String, val rng: Random =
         aim = null
     }
 
-    /** 電腦玩家 for 抽鬼牌: point at a card or two, then draw at random. */
+    /** How long the host waits before the next bot move (抽鬼牌: quick finger moves, a pause after each draw). */
+    fun botDelayMs(): Long = when {
+        mode != Mode.OLDMAID || phase != Phase.PLAYING -> (700..1300).random(rng).toLong()
+        aim == null -> (1500..2100).random(rng).toLong()      // let the last draw's reveal play out
+        else -> (550..950).random(rng).toLong()
+    }
+
+    /**
+     * 電腦玩家 for 抽鬼牌. A drawing bot hovers over 2–4 cards before it commits, so you can watch its finger;
+     * a bot being drawn from reacts to where the finger is (honestly, mostly) and gloats when its joker is taken.
+     */
     private fun botOldMaid(): Boolean {
-        val b = turnId?.let { player(it) } ?: return false
-        if (!b.isBot) return false
+        val tid = turnId ?: return false
         val t = drawTarget?.let { player(it) } ?: return false
-        if (aim == null && rng.nextInt(3) != 0) { aim = rng.nextInt(t.hand.size); return true }
-        return draw(b.id, aim?.takeIf { rng.nextInt(3) != 0 } ?: rng.nextInt(t.hand.size))
+        // the bot that just lost/took the joker reacts once
+        if (drawSeq > 0 && drawCard == Cards.JOKER && reacted != "d$drawSeq") {
+            reacted = "d$drawSeq"
+            val from = drawFrom?.let { player(it) }
+            val by = drawBy?.let { player(it) }
+            if (from != null && from.isBot && rng.nextInt(3) != 0) { emote(from.id, "😈"); return true }
+            if (by != null && by.isBot && rng.nextInt(3) != 0) { emote(by.id, "😱"); return true }
+        }
+        // a bot being drawn from reacts to the finger (60% honest — it might be bluffing)
+        val a = aim
+        if (t.isBot && a != null && a in t.hand.indices && reacted != "a$drawSeq:$a") {
+            reacted = "a$drawSeq:$a"
+            if (rng.nextInt(5) < 3) {
+                val joker = t.hand[a] == Cards.JOKER
+                val honest = rng.nextInt(5) < 3
+                val pool = if (joker == honest) listOf("😏", "🤫", "😈") else listOf("😱", "🙏")
+                emote(t.id, pool[rng.nextInt(pool.size)])
+                return true
+            }
+        }
+        val b = player(tid) ?: return false
+        if (!b.isBot) return false
+        val n = t.hand.size
+        if (a == null) { botHovers = rng.nextInt(1, 4); aim = rng.nextInt(n); return true }
+        if (botHovers > 0 && n > 1) {
+            botHovers--
+            var j = rng.nextInt(n - 1); if (j >= a) j++
+            aim = j
+            return true
+        }
+        return draw(b.id, a.coerceIn(0, n - 1))
     }
 }

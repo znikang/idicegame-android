@@ -146,7 +146,7 @@ class GameServer(val hostName: String, private val onState: (StateView) -> Unit)
         if (botPending || !game.botsActive) return
         botPending = true
         scope.launch(gameThread) {
-            kotlinx.coroutines.delay((700..1300).random().toLong())
+            kotlinx.coroutines.delay(game.botDelayMs())
             botPending = false
             if (game.botMove()) publish()
         }

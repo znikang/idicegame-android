@@ -23,6 +23,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -118,6 +122,17 @@ fun PlayOldMaid(vm: GameController, st: StateView) {
     val gold = MaterialTheme.colorScheme.primary
     val view = LocalView.current
     val target = st.players.firstOrNull { it.id == st.target }
+    // your own pick shows instantly (the host echoes it to everyone); tap it again to pull it out
+    var picked by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(st.drawSeq, st.turnId) { picked = null }
+    LaunchedEffect(st.aim) { if (st.aim == null) picked = null }
+    val shownAim = if (st.amTurn) picked ?: st.aim else st.aim
+    val onPick: (Int) -> Unit = { i ->
+        if (i == shownAim) { vm.draw(i); picked = null }
+        else { picked = i; vm.aim(i); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    }
+    // feel the finger moving over your own cards
+    LaunchedEffect(st.aim) { if (st.amTarget && st.aim != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     // sound + haptic on every draw; a buzz when the joker lands in (or leaves) your hand
     LaunchedEffect(st.drawSeq) {
         if (st.drawSeq > 0) {
@@ -141,6 +156,7 @@ fun PlayOldMaid(vm: GameController, st: StateView) {
         else -> "${st.nameOf(st.drawBy)} 抽了 ${st.nameOf(st.drawFrom)} 一張,沒配對"
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         OldMaidHeader(st, vm)
         Spacer(Modifier.height(10.dp))
@@ -163,8 +179,8 @@ fun PlayOldMaid(vm: GameController, st: StateView) {
                 Text(if (st.amTarget) "他正在挑你的牌 👇" else " ", color = Color.White.copy(alpha = 0.75f),
                     modifier = Modifier.height(40.dp).wrapContentHeight())
             } else {
-                CardRow(List(target.count) { null }, 44.dp, st.aim, gold, 100.dp,
-                    if (st.amTurn) { i -> vm.aim(i) } else null)
+                CardRow(List(target.count) { null }, 44.dp, shownAim, gold, 100.dp,
+                    if (st.amTurn) onPick else null)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -176,8 +192,8 @@ fun PlayOldMaid(vm: GameController, st: StateView) {
         }
         if (st.amTurn) {
             Spacer(Modifier.height(8.dp))
-            Button({ st.aim?.let { vm.draw(it) } }, Modifier.fillMaxWidth().height(50.dp), enabled = st.aim != null) {
-                Text(if (st.aim == null) "先點一張牌" else "抽這張!", fontSize = 17.sp)
+            Button({ shownAim?.let { vm.draw(it); picked = null } }, Modifier.fillMaxWidth().height(50.dp), enabled = shownAim != null) {
+                Text(if (shownAim == null) "先選一張牌" else "抽這張!(或再點一下那張牌)", fontSize = 16.sp)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -195,6 +211,65 @@ fun PlayOldMaid(vm: GameController, st: StateView) {
                 EMOTES.forEach { e ->
                     Text(e, fontSize = 26.sp, modifier = Modifier.clip12().clickable { vm.emote(e) }.padding(6.dp))
                 }
+            }
+        }
+    }
+    DrawReveal(st)
+    }
+}
+
+/**
+ * The moment of the draw: the card is pulled out face down, then flips — for the drawer (what you got)
+ * and the one drawn from (what you lost). Everyone else sees the back slide by. Keyed by drawSeq.
+ */
+@Composable
+private fun DrawReveal(st: StateView) {
+    val seq = st.drawSeq
+    var shownSeq by remember { mutableIntStateOf(seq) }
+    val rise = remember { Animatable(0f) }
+    val flip = remember { Animatable(0f) }
+    val alpha = remember { Animatable(0f) }
+    var active by remember { mutableStateOf(false) }
+    val mine = st.drawBy == st.you || st.drawFrom == st.you
+    LaunchedEffect(seq) {
+        if (seq == shownSeq || seq == 0) return@LaunchedEffect
+        shownSeq = seq
+        active = true
+        rise.snapTo(0f); flip.snapTo(0f); alpha.snapTo(1f)
+        rise.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        if (mine && st.drawCard != null) { delay(250); flip.animateTo(1f, tween(420)) }
+        delay(if (st.drawCard == Cards.JOKER) 1300 else 1000)
+        alpha.animateTo(0f, tween(300))
+        active = false
+    }
+    if (!active) return
+    val card = st.drawCard
+    val joker = card == Cards.JOKER && mine
+    Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
+        .background(if (joker) Color(0x997B3FC4) else Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.graphicsLayer {
+                translationY = (1f - rise.value) * 500f
+                scaleX = 0.6f + 0.6f * rise.value; scaleY = scaleX
+                rotationY = 180f * (1f - flip.value)
+                cameraDistance = 12f * density
+            }) {
+                if (flip.value >= 0.5f && card != null) CardFace(card, 110.dp) else CardBack(110.dp)
+            }
+            Spacer(Modifier.height(22.dp))
+            val text = when {
+                !mine -> "${st.nameOf(st.drawBy)} 抽走 ${st.nameOf(st.drawFrom)} 一張" + if (st.drawPair.isNotEmpty()) " → 配對!" else ""
+                flip.value < 0.5f -> if (st.drawBy == st.you) "抽到…" else "被抽走…"
+                joker && st.drawBy == st.you -> "😱 鬼牌!"
+                joker -> "😏 鬼牌送出去了!"
+                st.drawBy == st.you && st.drawPair.isNotEmpty() -> "配對!丟掉一對 ✨"
+                st.drawBy == st.you -> "沒配到…"
+                else -> "被抽走了"
+            }
+            Text(text, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            if (st.drawBy == st.you && st.drawPair.isNotEmpty() && flip.value >= 0.5f) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { st.drawPair.forEach { CardFace(it, 46.dp) } }
             }
         }
     }
