@@ -249,7 +249,7 @@ fun RevealLiar(vm: GameController, st: StateView) {
 /** A 骰盅 (dice cup): black lacquer with gold bands, a domed lid and a gold knob, lit from the upper left. */
 @Composable
 fun DiceCup(width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier.size(width, width * 0.92f)) { drawDiceCup(size.width) }
+    androidx.compose.foundation.Canvas(modifier.size(width, width * 0.96f)) { drawDiceCup(size.width) }
 }
 
 private val CUP_BODY = arrayOf(
@@ -264,7 +264,7 @@ private val CUP_GOLD = arrayOf(
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDiceCup(W: Float) {
     fun rect(cx: Float, cy: Float, rx: Float, ry: Float) = androidx.compose.ui.geometry.Rect(cx - rx, cy - ry, cx + rx, cy + ry)
-    val oy = -0.13f * W
+    val oy = -0.09f * W
     val rt = 0.37f * W; val rb = 0.47f * W
     val et = 0.115f * W; val eb = 0.14f * W
     val cx = W / 2
@@ -398,7 +398,7 @@ fun MyCup(vm: GameController, st: StateView) {
                 AnimatedDie(v, size = 38, selected = hit, animateOnAppear = false, delayMs = i * 50)
             }
         }
-        DiceCup(250.dp, Modifier
+        DiceCup(230.dp, Modifier
             .offset(x = jit.dp, y = liftY + drop.value.dp)
             .graphicsLayer { rotationZ = ang; rotationX = ang * 0.9f; rotationY = jit * 1.2f; cameraDistance = 10f * density; scaleY = squash.value; scaleX = 2f - squash.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.9f) }
             .clickable(enabled = !me.needsRoll, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
